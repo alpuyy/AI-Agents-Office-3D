@@ -3,112 +3,161 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D AI Agent Office & Multi-Agent Workspace (V1.5 Ultimate Studio)</title>
+    <title>AI Agents Office Tycoon 3D</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
     <style>
-        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #050b14; color: #f8fafc; }
+        body { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #cfe8ff; color: #0f172a; }
         #canvas-container { width: 100vw; height: 100vh; display: block; cursor: grab; }
         #canvas-container:active { cursor: grabbing; }
-        .hud-glass { background: rgba(15, 23, 42, 0.9); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.15); box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.6); }
-        .speech-bubble { position: absolute; transform: translate(-50%, -100%); background: linear-gradient(135deg, #ffffff, #f1f5f9); color: #0f172a; padding: 8px 16px; border-radius: 12px; font-size: 12px; font-weight: 700; pointer-events: none; transition: opacity 0.3s ease; box-shadow: 0 10px 25px -5px rgba(0,255,150,0.4); border-left: 4px solid #06b6d4; z-index: 20; }
-        .inspector-panel { background: rgba(15,23,42,0.95); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); }
+        body.placing #canvas-container { cursor: crosshair; }
+        .panel { background: rgba(255, 255, 255, 0.93); backdrop-filter: blur(10px); border: 1px solid rgba(15, 23, 42, 0.12); box-shadow: 0 12px 30px -10px rgba(15, 23, 42, 0.45); }
+        .speech-bubble { position: absolute; transform: translate(-50%, -100%); background: #fff; color: #0f172a; padding: 6px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; pointer-events: none; transition: opacity 0.3s ease; box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.45); border-left: 4px solid #0ea5e9; z-index: 20; width: max-content; max-width: 240px; overflow-wrap: anywhere; }
+        .float-text { position: absolute; transform: translate(-50%, -100%); font-weight: 800; font-size: 22px; color: #16a34a; text-shadow: 0 2px 0 #fff, 0 0 8px #fff; pointer-events: none; animation: floatUp 1.9s ease-out forwards; z-index: 30; }
+        @keyframes floatUp { from { opacity: 1; margin-top: 0; } to { opacity: 0; margin-top: -70px; } }
+        #toast { position: absolute; top: 76px; left: 50%; transform: translateX(-50%); padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 700; color: #fff; background: #0f172a; opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 40; max-width: 90vw; text-align: center; }
+        #toast.show { opacity: 0.95; }
+        #toast.bad { background: #dc2626; }
+        #toast.good { background: #16a34a; }
         .custom-scrollbar::-webkit-scrollbar { width: 6px; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 4px; }
+        .tab-btn { padding: 6px 10px; border-radius: 10px; font-size: 12px; font-weight: 700; color: #475569; }
+        .tab-btn.active { background: #0ea5e9; color: #fff; }
+        .shop-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; border: 1px solid #e2e8f0; background: #f8fafc; cursor: pointer; text-align: left; width: 100%; }
+        .shop-row:hover:not(:disabled) { background: #e0f2fe; border-color: #0ea5e9; }
+        .shop-row:disabled { opacity: 0.45; cursor: not-allowed; }
+        .speed-btn { padding: 6px 10px; border-radius: 10px; font-size: 13px; font-weight: 800; background: #e2e8f0; color: #334155; white-space: nowrap; }
+        .speed-btn.active { background: #0ea5e9; color: #fff; }
+        #panel-toggle { display: none; }
+        #build-bar { display: none; }
+        body.placing #build-bar { display: flex; }
+        body.placing #task-panel, body.placing #side-panel { display: none; }
+        /* Layar sempit: panel bawah bergantian lewat tombol */
+        @media (max-width: 900px) {
+            #top-bar { top: 6px; left: 6px; right: 6px; flex-wrap: wrap; justify-content: center; gap: 6px; }
+            #brand { display: none; }
+            #stats { width: 100%; justify-content: space-between; gap: 6px; padding: 6px 10px; font-size: 12px; }
+            #panel-toggle { display: inline-block; }
+            #task-panel, #side-panel { left: 6px; right: 6px; bottom: 6px; width: auto; max-height: 48vh; padding: 12px; }
+            #task-panel { overflow-y: auto; }
+            #side-panel { display: none; }
+            body.show-side #side-panel { display: flex; }
+            body.show-side #task-panel { display: none; }
+            body.placing #task-panel, body.placing #side-panel { display: none; }
+            #toast { top: 110px; }
+        }
     </style>
 </head>
 <body>
     <div id="canvas-container"></div>
     <div id="speech-container"></div>
+    <div id="float-container"></div>
+    <div id="toast"></div>
 
-    <!-- Top HUD Navbar -->
-    <div class="absolute top-4 left-4 right-4 flex justify-between items-center pointer-events-none z-10">
-        <div class="hud-glass px-5 py-3 rounded-2xl pointer-events-auto flex items-center space-x-3">
-            <div class="w-3.5 h-3.5 bg-cyan-400 rounded-full animate-ping"></div>
-            <div>
-                <h1 class="font-bold text-base text-white">3D AI Agent Office <span class="text-[10px] px-2 py-0.5 bg-cyan-500/20 text-cyan-400 rounded-full font-mono">V1.5 Ultimate</span></h1>
-                <p class="text-[11px] text-slate-400">Zero-Clipping, Colored Workstations & Unique Personalities</p>
-            </div>
+    <!-- Top HUD -->
+    <div id="top-bar" class="absolute top-3 left-3 right-3 flex justify-between items-start gap-2 pointer-events-none z-10">
+        <div id="brand" class="panel px-4 py-2 rounded-2xl pointer-events-auto">
+            <h1 class="font-extrabold text-base text-slate-800">🏢 AI Agents Office <span class="text-[10px] px-2 py-0.5 bg-sky-500 text-white rounded-full font-mono align-middle">TYCOON</span></h1>
+            <p class="text-[11px] text-slate-500">Kelola tim AI, selesaikan proyek, kembangkan kantor</p>
         </div>
 
-        <div class="hud-glass px-5 py-3 rounded-2xl pointer-events-auto flex items-center space-x-4">
-            <div class="text-right">
-                <div id="connection-status" class="text-xs font-semibold text-cyan-400">● OrbitControls Active</div>
-                <div id="ollama-status" class="text-[10px] text-slate-400">Personality Engine: Online</div>
-            </div>
-            <button onclick="toggleSimulation()" id="sim-btn" class="px-4 py-2 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white rounded-xl text-xs font-bold transition shadow-lg">Pause Sim</button>
+        <div id="stats" class="panel px-4 py-2 rounded-2xl pointer-events-auto flex items-center gap-4 text-sm font-bold text-slate-800">
+            <span title="Uang">💰 <span id="stat-money">$0</span></span>
+            <span title="Reputasi">⭐ <span id="stat-rep">0</span></span>
+            <span title="Semangat tim">😊 <span id="stat-morale">0%</span></span>
+            <span title="Produktivitas">⚡ <span id="stat-prod">100%</span></span>
+            <span title="Proyek selesai">✅ <span id="stat-done">0</span></span>
+            <span title="Waktu">📅 <span id="stat-time">Hari 1</span></span>
+        </div>
+
+        <div id="controls" class="panel px-2 py-2 rounded-2xl pointer-events-auto flex items-center gap-1">
+            <button id="panel-toggle" onclick="togglePanel()" class="speed-btn">🛒 Toko</button>
+            <button class="speed-btn" data-speed="0" onclick="setSpeed(0)" title="Jeda">⏸</button>
+            <button class="speed-btn active" data-speed="1" onclick="setSpeed(1)" title="Normal">▶</button>
+            <button class="speed-btn" data-speed="2" onclick="setSpeed(2)" title="Cepat">⏩</button>
         </div>
     </div>
 
-    <!-- Left Panel: Task Dispatcher & Agent Inspector -->
-    <div class="absolute bottom-6 left-6 w-96 hud-glass p-5 rounded-2xl z-10 flex flex-col space-y-4">
+    <!-- Mode penempatan -->
+    <div id="build-bar" class="absolute bottom-6 left-1/2 -translate-x-1/2 panel px-4 py-3 rounded-2xl z-20 items-center gap-3 text-sm">
+        <span>Menaruh <b id="build-name"></b> · klik lantai untuk menaruh · klik kanan / Esc untuk batal</span>
+        <button onclick="cancelPlacement()" class="speed-btn">Batal</button>
+    </div>
+
+    <!-- Panel kiri: tim & proyek -->
+    <div id="task-panel" class="absolute bottom-4 left-4 w-80 panel p-4 rounded-2xl z-10 flex flex-col space-y-3 text-slate-800">
         <div>
-            <h2 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2 flex items-center justify-between">
-                <span>🤖 Team Personalities</span>
-                <span class="text-cyan-400 font-mono">4 Agents</span>
+            <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 flex items-center justify-between">
+                <span>👥 Tim Kantor</span>
+                <span id="team-count" class="text-sky-600 font-mono">4 agen</span>
             </h2>
-            <div class="grid grid-cols-2 gap-2 text-xs">
-                <div onclick="inspectAgent('pm')" class="cursor-pointer bg-slate-900/80 p-2 rounded-xl border border-cyan-500/40 hover:bg-slate-800 transition flex items-center space-x-2">
-                    <div class="w-2.5 h-2.5 bg-cyan-400 rounded-full shadow-[0_0_10px_#22d3ee]"></div>
-                    <span class="text-slate-200 font-medium">Aura (PM)</span>
-                </div>
-                <div onclick="inspectAgent('researcher')" class="cursor-pointer bg-slate-900/80 p-2 rounded-xl border border-emerald-500/40 hover:bg-slate-800 transition flex items-center space-x-2">
-                    <div class="w-2.5 h-2.5 bg-emerald-400 rounded-full shadow-[0_0_10px_#34d399]"></div>
-                    <span class="text-slate-200 font-medium">Nova (Res)</span>
-                </div>
-                <div onclick="inspectAgent('developer')" class="cursor-pointer bg-slate-900/80 p-2 rounded-xl border border-amber-500/40 hover:bg-slate-800 transition flex items-center space-x-2">
-                    <div class="w-2.5 h-2.5 bg-amber-400 rounded-full shadow-[0_0_10px_#fbbf24]"></div>
-                    <span class="text-slate-200 font-medium">Devon (Dev)</span>
-                </div>
-                <div onclick="inspectAgent('reviewer')" class="cursor-pointer bg-slate-900/80 p-2 rounded-xl border border-rose-500/40 hover:bg-slate-800 transition flex items-center space-x-2">
-                    <div class="w-2.5 h-2.5 bg-rose-400 rounded-full shadow-[0_0_10px_#fb7185]"></div>
-                    <span class="text-slate-200 font-medium">Kael (Rev)</span>
-                </div>
-            </div>
+            <div id="team-list" class="grid grid-cols-2 gap-2 text-xs"></div>
         </div>
 
-        <div id="inspector-panel" class="inspector-panel p-4 rounded-xl border border-cyan-500/30">
-            <h3 id="ins-title" class="text-xs font-semibold text-cyan-400 mb-1">👁️ Aura (Project Manager)</h3>
-            <p id="ins-trait" class="text-[10px] text-slate-400 mb-2 italic">Trait: Strategic, organized, leads meetings near whiteboard.</p>
-            <div id="inspector-content" class="space-y-1 text-xs text-slate-300">
-                <p><b>Status:</b> <span class="text-cyan-400">Managing Milestones</span></p>
-                <p><b>Thought:</b> Aligning team roadmap...</p>
-            </div>
+        <div id="inspector-panel" class="p-3 rounded-xl border border-slate-200 bg-slate-50">
+            <h3 id="ins-title" class="text-xs font-bold text-sky-700 mb-1"></h3>
+            <p id="ins-trait" class="text-[10px] text-slate-500 mb-2 italic"></p>
+            <div id="inspector-content" class="space-y-1 text-xs text-slate-700"></div>
         </div>
 
         <div>
-            <h2 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2">🚀 Dispatch New Project Task</h2>
-            <textarea id="task-input" rows="2" placeholder="e.g., Build a secure microservice auth gateway..." class="w-full bg-slate-900/80 border border-slate-700/80 rounded-xl p-3 text-xs text-slate-200 focus:outline-none focus:border-cyan-500 resize-none mb-2"></textarea>
-            <div class="flex space-x-2">
-                <button onclick="dispatchTask()" class="flex-1 py-2.5 bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white rounded-xl text-xs font-bold shadow-lg transition">🚀 Broadcast to Team</button>
-                <button onclick="clearArtifacts()" class="px-3 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl text-xs font-semibold transition">Clear</button>
+            <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">🚀 Beri Proyek Baru</h2>
+            <textarea id="task-input" rows="2" maxlength="500" placeholder="mis. Bangun gerbang autentikasi microservice..." class="w-full bg-white border border-slate-300 rounded-xl p-3 text-xs text-slate-800 focus:outline-none focus:border-sky-500 resize-none mb-2"></textarea>
+            <div class="flex gap-2">
+                <button onclick="dispatchTask()" class="flex-1 py-2.5 bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 text-white rounded-xl text-xs font-bold shadow transition">🚀 Kerjakan Proyek</button>
             </div>
+            <div id="project-status" class="mt-2 text-[11px] text-slate-500"></div>
+            <div class="h-1.5 bg-slate-200 rounded-full mt-1 overflow-hidden"><div id="project-bar" class="h-full bg-emerald-500" style="width:0%"></div></div>
         </div>
     </div>
 
-    <!-- Right Panel: Generated Artifacts Staging -->
-    <div class="absolute bottom-6 right-6 w-[420px] hud-glass p-5 rounded-2xl z-10 max-h-[440px] flex flex-col">
-        <h2 class="text-xs font-bold text-slate-300 uppercase tracking-wider mb-3 flex items-center justify-between border-b border-slate-800 pb-2">
-            <span>📦 Staged Code & Artifacts</span>
-            <span class="text-cyan-400 font-mono" id="artifact-count">0 items</span>
-        </h2>
-        <div id="artifact-list" class="flex-1 overflow-y-auto space-y-3 pr-1 text-xs custom-scrollbar">
-            <div class="text-slate-500 text-center py-10">No artifacts generated yet.<br>Dispatch a task to watch the agents write code!</div>
+    <!-- Panel kanan: toko & artifact -->
+    <div id="side-panel" class="absolute bottom-4 right-4 w-[360px] panel p-4 rounded-2xl z-10 max-h-[400px] flex flex-col text-slate-800">
+        <div class="flex items-center gap-1 border-b border-slate-200 pb-2 mb-2">
+            <button class="tab-btn active" data-tab="shop" onclick="setTab('shop')">🛒 Toko</button>
+            <button class="tab-btn" data-tab="artifacts" onclick="setTab('artifacts')">📦 Hasil Proyek <span id="artifact-count" class="font-mono">0 items</span></button>
+        </div>
+        <div id="shop-list" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs custom-scrollbar"></div>
+        <div id="artifact-panel" class="flex-1 overflow-y-auto pr-1 text-xs custom-scrollbar hidden">
+            <div class="flex justify-end mb-2"><button onclick="clearArtifacts()" class="speed-btn">Bersihkan</button></div>
+            <div id="artifact-list" class="space-y-3"><div class="text-slate-400 text-center py-10">Belum ada hasil proyek.<br>Beri proyek dan lihat tim bekerja!</div></div>
         </div>
     </div>
 
     <script>
-        // --- THREE.JS 3D ULTIMATE STUDIO ENVIRONMENT ---
-        const container = document.getElementById('canvas-container');
-        const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x050b14);
-        scene.fog = new THREE.FogExp2(0x050b14, 0.02);
+        'use strict';
+        // =====================================================================
+        //  UTIL
+        // =====================================================================
+        const $ = id => document.getElementById(id);
+        function el(tag, className = '', text) {
+            const node = document.createElement(tag);
+            if (className) node.className = className;
+            if (text !== undefined) node.textContent = text;
+            return node;
+        }
+        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+        const lerp = (a, b, t) => a + (b - a) * t;
+        const rand = (a, b) => a + Math.random() * (b - a);
+        const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+        const fmt = n => '$' + Math.round(n).toLocaleString('en-US');
+        const hex = n => '#' + n.toString(16).padStart(6, '0');
 
-        const camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
-        camera.position.set(0, 14, 18);
+        // =====================================================================
+        //  DUNIA 3D
+        // =====================================================================
+        const ROOM = { minX: -12, maxX: 12, minZ: -9, maxZ: 9 };
+        const container = $('canvas-container');
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0xcfe8ff);
+
+        const fovFor = () => window.innerWidth < window.innerHeight ? 88 : 46;
+        const camera = new THREE.PerspectiveCamera(fovFor(), window.innerWidth / window.innerHeight, 0.1, 400);
+        camera.position.set(0, 22, 27);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -116,345 +165,1555 @@
 
         const controls = new THREE.OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
-        controls.dampingFactor = 0.05;
-        controls.maxPolarAngle = Math.PI / 2 - 0.03;
-        controls.minDistance = 4;
-        controls.maxDistance = 30;
+        controls.dampingFactor = 0.07;
+        controls.target.set(0, 0, 2.5);
+        controls.maxPolarAngle = Math.PI / 2 - 0.08;
+        controls.minPolarAngle = 0.35;
+        controls.minAzimuthAngle = -1.15;
+        controls.maxAzimuthAngle = 1.15;
+        controls.minDistance = 8;
+        controls.maxDistance = 44;
+        controls.update();
 
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.65);
-        scene.add(ambientLight);
+        const hemi = new THREE.HemisphereLight(0xffffff, 0xd9c7a8, 0.85);
+        scene.add(hemi);
+        const sun = new THREE.DirectionalLight(0xffffff, 0.75);
+        sun.position.set(10, 24, 14);
+        sun.castShadow = true;
+        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.camera.left = -22; sun.shadow.camera.right = 22;
+        sun.shadow.camera.top = 20; sun.shadow.camera.bottom = -20;
+        sun.shadow.camera.near = 1; sun.shadow.camera.far = 70;
+        sun.shadow.bias = -0.0006;
+        scene.add(sun);
 
-        const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
-        dirLight.position.set(12, 22, 12);
-        dirLight.castShadow = true;
-        scene.add(dirLight);
+        // ---------- bantuan membuat mesh ----------
+        const matCache = new Map();
+        function mat(color, extra) {
+            const key = color + (extra ? JSON.stringify(extra) : '');
+            if (!matCache.has(key)) matCache.set(key, new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.75, metalness: 0 }, extra || {})));
+            return matCache.get(key);
+        }
+        function mesh(geo, color, x = 0, y = 0, z = 0, parent = null) {
+            const m = new THREE.Mesh(geo, typeof color === 'number' ? mat(color) : color);
+            m.position.set(x, y, z);
+            m.castShadow = true;
+            m.receiveShadow = true;
+            if (parent) parent.add(m);
+            return m;
+        }
+        const box = (w, h, d, color, x, y, z, parent) => mesh(new THREE.BoxGeometry(w, h, d), color, x, y, z, parent);
+        const cyl = (rt, rb, h, color, x, y, z, parent, seg = 16) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), color, x, y, z, parent);
+        const sph = (r, color, x, y, z, parent) => mesh(new THREE.SphereGeometry(r, 16, 12), color, x, y, z, parent);
 
-        // Colored Neon Lights
-        const neon1 = new THREE.PointLight(0x06b6d4, 2, 20);
-        neon1.position.set(-8, 6, -8);
-        scene.add(neon1);
-
-        const neon2 = new THREE.PointLight(0x8b5cf6, 2, 20);
-        neon2.position.set(8, 6, 8);
-        scene.add(neon2);
-
-        // --- COLORED FLOOR & WALLS (ZERO GREY) ---
-        const floorGeo = new THREE.PlaneGeometry(28, 28);
-        const floorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.1 });
-        const floor = new THREE.Mesh(floorGeo, floorMat);
-        floor.rotation.x = -Math.PI / 2;
-        floor.receiveShadow = true;
-        scene.add(floor);
-
-        const grid = new THREE.GridHelper(28, 28, 0x06b6d4, 0x1e293b);
-        grid.position.y = 0.01;
-        scene.add(grid);
-
-        // Walls
-        const wallMat = new THREE.MeshStandardMaterial({ color: 0x090d16, roughness: 0.9 });
-        const backWall = new THREE.Mesh(new THREE.BoxGeometry(28, 12, 0.4), wallMat);
-        backWall.position.set(0, 6, -14);
-        scene.add(backWall);
-
-        const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 12, 28), wallMat);
-        sideWall.position.set(-14, 6, 0);
-        scene.add(sideWall);
-
-        // --- PRECISELY POSITIONED WORKSTATIONS (ZERO CLIPPING) ---
-        function createWorkstation(x, z, rotation = 0) {
-            const group = new THREE.Group();
-
-            // Wooden Desk
-            const top = new THREE.Mesh(
-                new THREE.BoxGeometry(3.2, 0.12, 1.8),
-                new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.3 })
-            );
-            top.position.y = 1;
-            top.castShadow = true;
-            top.receiveShadow = true;
-            group.add(top);
-
-            // Dual Monitors
-            const monitorMat = new THREE.MeshStandardMaterial({ color: 0x020617, emissive: 0x06b6d4, emissiveIntensity: 0.5 });
-            const mon1 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.7, 0.08), monitorMat);
-            mon1.position.set(-0.6, 1.5, -0.4);
-            const mon2 = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.7, 0.08), monitorMat);
-            mon2.position.set(0.6, 1.5, -0.4);
-            group.add(mon1, mon2);
-
-            // Chair (Placed safely behind desk to prevent clipping)
-            const chair = new THREE.Group();
-            const seat = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.1, 0.8), new THREE.MeshStandardMaterial({ color: 0x1e293b }));
-            seat.position.y = 0.45;
-            const back = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.9, 0.1), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
-            back.position.set(0, 0.95, -0.35);
-            chair.add(seat, back);
-            chair.position.set(0, 0, 1.2);
-            group.add(chair);
-
-            group.position.set(x, 0, z);
-            group.rotation.y = rotation;
-            scene.add(group);
+        function canvasTexture(w, h, draw) {
+            const c = document.createElement('canvas');
+            c.width = w; c.height = h;
+            draw(c.getContext('2d'), w, h);
+            const t = new THREE.CanvasTexture(c);
+            t.anisotropy = 4;
+            return t;
+        }
+        function roundRect(g, x, y, w, h, r) {
+            g.beginPath();
+            g.moveTo(x + r, y);
+            g.arcTo(x + w, y, x + w, y + h, r);
+            g.arcTo(x + w, y + h, x, y + h, r);
+            g.arcTo(x, y + h, x, y, r);
+            g.arcTo(x, y, x + w, y, r);
+            g.closePath();
         }
 
-        createWorkstation(-5, -6, 0);
-        createWorkstation(5, -6, 0);
-        createWorkstation(-5, 6, Math.PI);
-        createWorkstation(5, 6, Math.PI);
+        // =====================================================================
+        //  RUANGAN
+        // =====================================================================
+        // Tanah & pondasi
+        const ground = mesh(new THREE.PlaneGeometry(200, 200), 0x9fd3b0, 0, -0.45, 0, scene);
+        ground.rotation.x = -Math.PI / 2; ground.castShadow = false;
+        box(25.2, 0.4, 19.2, 0xe9dcc3, 0, -0.22, 0, scene).castShadow = false;
 
-        // Center Glass Conference Table & Whiteboard
-        const confTable = new THREE.Mesh(
-            new THREE.BoxGeometry(5, 0.18, 3),
-            new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.2, metalness: 0.5 })
-        );
-        confTable.position.set(0, 0.9, 0);
-        confTable.castShadow = true;
-        scene.add(confTable);
-
-        const whiteboard = new THREE.Mesh(
-            new THREE.BoxGeometry(7, 3, 0.15),
-            new THREE.MeshStandardMaterial({ color: 0x1e293b, emissive: 0x06b6d4, emissiveIntensity: 0.1 })
-        );
-        whiteboard.position.set(0, 3.8, -13.7);
-        scene.add(whiteboard);
-
-        // --- UNIQUE PERSONALITY AGENTS ---
-        const agentMeshes = {};
-        const agentData = [
-            { 
-                id: 'pm', name: 'Aura (PM)', color: 0x06b6d4, x: 0, z: -2, 
-                trait: 'Strategic & Organized. Leads meetings near whiteboard.',
-                homeX: 0, homeZ: -2, deskX: 0, deskZ: -2 
-            },
-            { 
-                id: 'researcher', name: 'Nova (Res)', color: 0x10b981, x: 5, z: -6, 
-                trait: 'Analytical & Curious. Gathers data.',
-                homeX: 5, homeZ: -6, deskX: 5, deskZ: -4.8 
-            },
-            { 
-                id: 'developer', name: 'Devon (Dev)', color: 0xfbbf24, x: -5, z: 6, 
-                trait: 'Focused & Fast Coder. Attached to workstation.',
-                homeX: -5, homeZ: 6, deskX: -5, deskZ: 4.8 
-            },
-            { 
-                id: 'reviewer', name: 'Kael (Rev)', color: 0xf43f5e, x: 5, z: 6, 
-                trait: 'Methodical & Criterional. Inspects code quality.',
-                homeX: 5, homeZ: 6, deskX: 5, deskZ: 4.8 
+        const woodTex = canvasTexture(256, 256, (g, w, h) => {
+            g.fillStyle = '#d8b88a'; g.fillRect(0, 0, w, h);
+            const ph = h / 4;
+            for (let r = 0; r < 4; r++) {
+                g.fillStyle = `hsl(33, 42%, ${60 + Math.random() * 9}%)`;
+                g.fillRect(0, r * ph, w, ph - 2);
+                g.fillStyle = 'rgba(120, 78, 40, 0.18)';
+                for (let k = 0; k < 6; k++) g.fillRect(Math.random() * w, r * ph + Math.random() * ph, 20 + Math.random() * 40, 1);
+                g.fillStyle = 'rgba(90, 55, 25, 0.35)';
+                g.fillRect(((r * 97) % w), r * ph, 2, ph);
             }
-        ];
-
-        agentData.forEach(a => {
-            const group = new THREE.Group();
-            
-            const body = new THREE.Mesh(
-                new THREE.CylinderGeometry(0.35, 0.35, 1.1, 16),
-                new THREE.MeshStandardMaterial({ color: a.color, roughness: 0.2, emissive: a.color, emissiveIntensity: 0.3 })
-            );
-            body.position.y = 0.55;
-            body.castShadow = true;
-            group.add(body);
-
-            const head = new THREE.Mesh(
-                new THREE.SphereGeometry(0.28, 16, 16),
-                new THREE.MeshStandardMaterial({ color: 0xfde047, roughness: 0.4 })
-            );
-            head.position.y = 1.3;
-            head.castShadow = true;
-            group.add(head);
-
-            group.position.set(a.x, 0, a.z);
-            scene.add(group);
-            
-            agentMeshes[a.id] = { 
-                group, 
-                body, 
-                head,
-                targetX: a.x, 
-                targetZ: a.z, 
-                name: a.name,
-                trait: a.trait,
-                deskX: a.deskX,
-                deskZ: a.deskZ,
-                isWorking: false,
-                status: 'Exploring Office'
-            };
         });
+        woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
+        woodTex.repeat.set(6, 4.5);
+        const floor = mesh(new THREE.PlaneGeometry(24, 18), new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.6 }), 0, 0, 0, scene);
+        floor.rotation.x = -Math.PI / 2; floor.castShadow = false;
 
-        // --- SPEECH BUBBLES ---
-        const speechContainer = document.getElementById('speech-container');
-        const activeBubbles = {};
+        // Dinding belakang & kiri
+        const WALL_H = 5.6;
+        box(24.8, WALL_H, 0.4, 0xf6eee0, 0, WALL_H / 2, -9.2, scene).castShadow = false;
+        box(24.4, 1.2, 0.06, 0x7fb7d8, 0, 0.6, -8.98, scene).castShadow = false;
+        box(24.4, 0.12, 0.1, 0xffffff, 0, 1.26, -8.97, scene).castShadow = false;
+        box(24.8, 0.15, 0.5, 0xd8cdb8, 0, WALL_H, -9.2, scene);
+        box(0.4, WALL_H, 18.8, 0xf2e6d3, -12.2, WALL_H / 2, 0, scene).castShadow = false;
+        box(0.06, 1.2, 18.4, 0x7fb7d8, -11.98, 0.6, 0, scene).castShadow = false;
+        box(0.1, 0.12, 18.4, 0xffffff, -11.97, 1.26, 0, scene).castShadow = false;
+        box(0.5, 0.15, 18.8, 0xd8cdb8, -12.2, WALL_H, 0, scene);
 
-        function showSpeechBubble(agentId, text) {
-            const agent = agentMeshes[agentId];
-            if (!agent) return;
+        // Karpet area meja kerja
+        const carpet = box(15, 0.03, 9.5, 0x9cc0e6, 0, 0.02, 1.0, scene); carpet.castShadow = false;
+        box(15.4, 0.025, 9.9, 0x6f9bd1, 0, 0.012, 1.0, scene).castShadow = false;
 
-            let bubble = activeBubbles[agentId];
-            if (!bubble) {
-                bubble = document.createElement('div');
-                bubble.className = 'speech-bubble';
-                speechContainer.appendChild(bubble);
-                activeBubbles[agentId] = bubble;
-            }
-            bubble.innerHTML = `<b>${agent.name}:</b> ${text}`;
-            bubble.style.opacity = '1';
-
-            setTimeout(() => {
-                bubble.style.opacity = '0';
-            }, 5000);
+        function skyTexture() {
+            return canvasTexture(128, 128, (g, w, h) => {
+                const grad = g.createLinearGradient(0, 0, 0, h);
+                grad.addColorStop(0, '#5eb4f0'); grad.addColorStop(1, '#d9f0ff');
+                g.fillStyle = grad; g.fillRect(0, 0, w, h);
+                g.fillStyle = 'rgba(255,255,255,0.9)';
+                [[30, 85, 22], [58, 80, 26], [88, 90, 20], [95, 35, 14], [112, 40, 10]].forEach(([x, y, r]) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); });
+            });
         }
-
-        function updateSpeechBubblePositions() {
-            for (const id in agentMeshes) {
-                const bubble = activeBubbles[id];
-                if (!bubble || bubble.style.opacity === '0') continue;
-
-                const pos = agentMeshes[id].group.position.clone();
-                pos.y += 2.2;
-                pos.project(camera);
-
-                const x = (pos.x *  .5 + .5) * window.innerWidth;
-                const y = (pos.y * -.5 + .5) * window.innerHeight;
-
-                bubble.style.left = `${x}px`;
-                bubble.style.top = `${y}px`;
-            }
+        const SKY_TEX = skyTexture();
+        function addWindow(x, y, z, rotY, w = 2.4, h = 1.9) {
+            const g = new THREE.Group();
+            box(w + 0.3, h + 0.3, 0.1, 0xffffff, 0, 0, 0, g).castShadow = false;
+            const pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: SKY_TEX }));
+            pane.position.z = 0.06; g.add(pane);
+            box(0.07, h, 0.05, 0xffffff, 0, 0, 0.09, g);
+            box(w, 0.07, 0.05, 0xffffff, 0, 0, 0.09, g);
+            box(w + 0.5, 0.08, 0.3, 0xffffff, 0, -h / 2 - 0.2, 0.1, g);
+            g.position.set(x, y, z);
+            g.rotation.y = rotY;
+            scene.add(g);
         }
+        [-1.2, 2.2, 8.0].forEach(x => addWindow(x, 3.4, -8.93, 0));
+        [-2.2, 2.4, 6.2].forEach(z => addWindow(-11.93, 3.5, z, Math.PI / 2));
 
-        function inspectAgent(id) {
-            const agent = agentMeshes[id];
-            if (!agent) return;
-            const data = agentData.find(d => d.id === id);
-
-            document.getElementById('ins-title').innerText = `👁️ ${agent.name}`;
-            document.getElementById('ins-trait').innerText = `Trait: ${data.trait}`;
-            document.getElementById('inspector-content').innerHTML = `
-                <p><b>Status:</b> <span class="text-cyan-400">${agent.status}</span></p>
-                <p><b>Position:</b> X: ${agent.group.position.x.toFixed(1)}, Z: ${agent.group.position.z.toFixed(1)}</p>
-            `;
+        function addPoster(x, y, z, rotY, title, color, w = 1.3, h = 1.8) {
+            const tex = canvasTexture(128, 180, (g, cw, ch) => {
+                g.fillStyle = '#fff'; g.fillRect(0, 0, cw, ch);
+                g.fillStyle = color; g.fillRect(8, 8, cw - 16, ch * 0.55);
+                g.fillStyle = '#fff'; g.beginPath(); g.arc(cw / 2, ch * 0.3, 26, 0, 7); g.fill();
+                g.fillStyle = color; g.fillRect(cw / 2 - 5, ch * 0.3 - 14, 10, 28); g.fillRect(cw / 2 - 14, ch * 0.3 - 5, 28, 10);
+                g.fillStyle = '#1e293b'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center';
+                g.fillText(title, cw / 2, ch * 0.75);
+                g.fillStyle = '#94a3b8'; g.fillRect(20, ch * 0.82, cw - 40, 4); g.fillRect(30, ch * 0.9, cw - 60, 4);
+            });
+            const g = new THREE.Group();
+            box(w + 0.12, h + 0.12, 0.05, 0x374151, 0, 0, 0, g).castShadow = false;
+            const p = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: tex }));
+            p.position.z = 0.03; g.add(p);
+            g.position.set(x, y, z); g.rotation.y = rotY; scene.add(g);
         }
+        addPoster(2.9, 3.5, -8.93, 0, 'AI POWER', '#38bdf8', 1.1, 1.5);
+        addPoster(5.6, 3.4, -8.93, 0, 'TEAMWORK', '#f59e0b', 1.1, 1.5);
+        addPoster(-11.93, 3.4, -5.5, Math.PI / 2, 'CODE', '#a78bfa', 1.1, 1.5);
 
-        setInterval(() => {
-            if (!isSimRunning) return;
-            agentData.forEach(a => {
-                const agent = agentMeshes[a.id];
-                if (Math.random() < 0.3) {
-                    if (a.id === 'pm') {
-                        agent.targetX = (Math.random() - 0.5) * 4;
-                        agent.targetZ = -2 + (Math.random() - 0.5) * 2;
-                        agent.isWorking = false;
-                        agent.status = 'Leading Strategy';
-                    } else {
-                        const useDesk = Math.random() < 0.6;
-                        agent.targetX = useDesk ? a.deskX : (Math.random() - 0.5) * 3;
-                        agent.targetZ = useDesk ? a.deskZ : (Math.random() - 0.5) * 3;
-                        agent.isWorking = useDesk;
-                        agent.status = useDesk ? 'Coding at Workstation' : 'Collaborating';
-                    }
+        // Jam dinding & logo
+        (function () {
+            const tex = canvasTexture(128, 128, (g) => {
+                g.fillStyle = '#fff'; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill();
+                g.strokeStyle = '#1e293b'; g.lineWidth = 5; g.stroke();
+                g.fillStyle = '#1e293b';
+                for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; g.fillRect(64 + Math.sin(a) * 50 - 2, 64 - Math.cos(a) * 50 - 2, 4, 4); }
+                g.lineWidth = 5; g.lineCap = 'round';
+                g.beginPath(); g.moveTo(64, 64); g.lineTo(64, 28); g.stroke();
+                g.beginPath(); g.moveTo(64, 64); g.lineTo(92, 74); g.stroke();
+            });
+            const c = new THREE.Mesh(new THREE.CircleGeometry(0.55, 32), new THREE.MeshBasicMaterial({ map: tex }));
+            c.position.set(-1.2, 5.0, -8.96); scene.add(c);
+            const logo = canvasTexture(512, 128, (g, w, h) => {
+                g.fillStyle = '#0ea5e9'; roundRect(g, 0, 0, w, h, 24); g.fill();
+                g.fillStyle = '#fff'; g.font = 'bold 54px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+                g.fillText('AI AGENTS OFFICE', w / 2, h / 2 + 4);
+            });
+            const l = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.1), new THREE.MeshBasicMaterial({ map: logo }));
+            l.position.set(7.8, 5.0, -8.96); scene.add(l);
+        })();
+
+        // =====================================================================
+        //  PAPAN PROYEK (kanban di dinding)
+        // =====================================================================
+        const boardCanvas = document.createElement('canvas');
+        boardCanvas.width = 1024; boardCanvas.height = 512;
+        const boardTex = new THREE.CanvasTexture(boardCanvas);
+        boardTex.anisotropy = 4;
+        (function () {
+            const g = new THREE.Group();
+            box(6.4, 3.4, 0.12, 0x9ca3af, 0, 0, 0, g).castShadow = false;
+            const b = new THREE.Mesh(new THREE.PlaneGeometry(6.1, 3.1), new THREE.MeshBasicMaterial({ map: boardTex }));
+            b.position.z = 0.07; g.add(b);
+            box(6.4, 0.1, 0.25, 0x6b7280, 0, -1.75, 0.1, g);
+            g.position.set(-7, 3.1, -8.9);
+            scene.add(g);
+        })();
+        const NOTE_COLORS = ['#fde047', '#fb923c', '#f9a8d4', '#86efac', '#7dd3fc', '#c4b5fd'];
+        function drawBoard() {
+            const g = boardCanvas.getContext('2d');
+            const w = boardCanvas.width, h = boardCanvas.height;
+            g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h);
+            g.fillStyle = '#0ea5e9'; g.fillRect(0, 0, w, 64);
+            g.fillStyle = '#fff'; g.font = 'bold 36px sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
+            g.fillText('PAPAN PROYEK', 24, 34);
+            const cols = [
+                { title: 'ANTREAN', n: taskQueue.length, color: '#f59e0b' },
+                { title: 'DIKERJAKAN', n: currentTask ? 1 : 0, color: '#0ea5e9' },
+                { title: 'SELESAI', n: Math.min(state.done, 9), color: '#22c55e' }
+            ];
+            const cw = w / 3;
+            cols.forEach((c, i) => {
+                const x = i * cw;
+                g.fillStyle = i % 2 ? '#f1f5f9' : '#f8fafc'; g.fillRect(x, 64, cw, h - 64);
+                g.fillStyle = c.color; g.fillRect(x + 12, 78, cw - 24, 6);
+                g.fillStyle = '#334155'; g.font = 'bold 26px sans-serif'; g.textAlign = 'center';
+                g.fillText(c.title, x + cw / 2, 112);
+                for (let k = 0; k < c.n; k++) {
+                    const nx = x + 24 + (k % 3) * 106, ny = 140 + Math.floor(k / 3) * 100;
+                    g.fillStyle = NOTE_COLORS[(k + i * 2) % NOTE_COLORS.length];
+                    g.save(); g.translate(nx + 45, ny + 40); g.rotate(((k * 7 + i) % 5 - 2) * 0.03); g.fillRect(-45, -40, 90, 82); g.restore();
+                    g.fillStyle = 'rgba(15,23,42,0.35)';
+                    g.fillRect(nx + 10, ny + 22, 62, 5); g.fillRect(nx + 10, ny + 38, 50, 5); g.fillRect(nx + 10, ny + 54, 56, 5);
                 }
             });
-        }, 7000);
+            boardTex.needsUpdate = true;
+        }
+
+        // =====================================================================
+        //  PERABOT (builder)
+        // =====================================================================
+        const codeTexCache = {};
+        function codeTexture(accent) {
+            if (!codeTexCache[accent]) {
+                codeTexCache[accent] = canvasTexture(256, 150, (g, w, h) => {
+                    g.fillStyle = '#0f172a'; g.fillRect(0, 0, w, h);
+                    g.fillStyle = '#1e293b'; g.fillRect(0, 0, w, 14);
+                    ['#ef4444', '#f59e0b', '#22c55e'].forEach((c, i) => { g.fillStyle = c; g.beginPath(); g.arc(10 + i * 12, 7, 3, 0, 7); g.fill(); });
+                    for (let i = 0; i < 9; i++) {
+                        g.fillStyle = i % 3 === 0 ? accent : (i % 3 === 1 ? '#94a3b8' : '#e2e8f0');
+                        g.fillRect(14 + (i % 4) * 12, 26 + i * 12, 30 + Math.random() * 120, 5);
+                    }
+                });
+            }
+            return codeTexCache[accent];
+        }
+
+        function buildChair(color) {
+            const c = new THREE.Group();
+            box(0.8, 0.1, 0.78, color, 0, 0.37, 0, c);
+            box(0.78, 0.62, 0.1, color, 0, 0.78, 0.4, c);
+            cyl(0.05, 0.05, 0.34, 0x4b5563, 0, 0.2, 0, c);
+            cyl(0.4, 0.4, 0.04, 0x374151, 0, 0.04, 0, c, 5);
+            return c;
+        }
+
+        function buildDesk(accent = '#22d3ee', chairColor = 0x0ea5e9) {
+            const g = new THREE.Group();
+            const wood = 0xcf9a5c, dark = 0x8a5a2c;
+            box(3.2, 0.08, 1.8, wood, 0, 0.86, 0, g);
+            box(0.08, 0.82, 1.6, dark, -1.45, 0.41, 0, g);
+            box(0.08, 0.82, 1.6, dark, 1.45, 0.41, 0, g);
+            box(2.8, 0.45, 0.05, dark, 0, 0.6, -0.78, g);
+            box(0.7, 0.62, 1.5, 0xb9814a, 1.05, 0.5, 0, g);
+            const screenMat = new THREE.MeshBasicMaterial({ map: codeTexture(accent) });
+            function monitor() {
+                const m = new THREE.Group();
+                box(0.05, 0.24, 0.05, 0x374151, 0, 0.12, 0, m);
+                box(0.38, 0.03, 0.24, 0x374151, 0, 0.015, 0, m);
+                box(1.25, 0.72, 0.05, 0x111827, 0, 0.62, 0, m);
+                const scr = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 0.62), screenMat);
+                scr.position.set(0, 0.62, 0.03); m.add(scr);
+                m.position.set(0, 0.9, -0.5);
+                g.add(m);
+                return m;
+            }
+            const m1 = monitor(), m2 = monitor();
+            m2.visible = false;
+            box(0.9, 0.03, 0.3, 0xe5e7eb, -0.1, 0.915, 0.25, g);
+            box(0.12, 0.03, 0.18, 0x9ca3af, 0.6, 0.915, 0.25, g);
+            cyl(0.07, 0.07, 0.12, 0xef4444, -1.2, 0.96, 0.15, g, 12);
+            box(0.45, 0.01, 0.32, 0xffffff, -1.1, 0.905, -0.3, g).rotation.y = 0.3;
+            [0xfde047, 0xf9a8d4].forEach((c, i) => box(0.12, 0.12, 0.01, c, -0.45 + i * 0.12, 1.2, -0.46, g));
+            const chair = buildChair(chairColor); chair.position.set(0, 0, 1.5); g.add(chair);
+            g.userData = { screenMat, m1, m2 };
+            return g;
+        }
+        function setDeskLevel(deskGroup, level) {
+            deskGroup.userData.m1.position.x = level ? -0.7 : 0;
+            deskGroup.userData.m2.position.x = 0.7;
+            deskGroup.userData.m2.visible = level > 0;
+        }
+
+        function buildPlant(scale = 1) {
+            const g = new THREE.Group();
+            cyl(0.28, 0.2, 0.4, 0xc2693a, 0, 0.2, 0, g);
+            cyl(0.27, 0.27, 0.03, 0x5b3a1e, 0, 0.4, 0, g);
+            for (let i = 0; i < 9; i++) {
+                const leaf = sph(0.16, i % 2 ? 0x2f9e44 : 0x40c057, 0, 0, 0, g);
+                const a = i / 9 * Math.PI * 2;
+                leaf.scale.set(0.5, 2.2 + (i % 3) * 0.4, 0.5);
+                leaf.position.set(Math.cos(a) * 0.18, 0.8 + (i % 3) * 0.12, Math.sin(a) * 0.18);
+                leaf.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5);
+            }
+            g.scale.setScalar(scale);
+            return g;
+        }
+
+        function buildBookshelf(w = 2.4) {
+            const g = new THREE.Group();
+            const wood = 0xa8723a, H = 2.2, D = 0.7;
+            box(w, H, 0.06, 0x8a5a2c, 0, H / 2, -D / 2 + 0.03, g);
+            box(0.07, H, D, wood, -w / 2 + 0.035, H / 2, 0, g);
+            box(0.07, H, D, wood, w / 2 - 0.035, H / 2, 0, g);
+            const colors = [0xef4444, 0x3b82f6, 0x22c55e, 0xf59e0b, 0x8b5cf6, 0x14b8a6, 0xec4899, 0xf97316];
+            for (let s = 0; s < 5; s++) {
+                const y = s * (H - 0.08) / 4 + 0.04;
+                box(w, 0.07, D, wood, 0, y, 0, g);
+                if (s === 4) break;
+                let x = -w / 2 + 0.15;
+                while (x < w / 2 - 0.2) {
+                    const bw = rand(0.07, 0.15), bh = rand(0.32, 0.45);
+                    box(bw, bh, 0.38, pick(colors), x + bw / 2, y + 0.035 + bh / 2, 0, g);
+                    x += bw + 0.012;
+                }
+            }
+            return g;
+        }
+
+        function buildCoffeeStation() {
+            const g = new THREE.Group();
+            box(1.4, 0.8, 0.9, 0xf1f5f9, 0, 0.4, 0, g);
+            box(1.45, 0.06, 0.95, 0x64748b, 0, 0.83, 0, g);
+            box(0.5, 0.55, 0.45, 0x1f2937, -0.25, 1.13, -0.05, g);
+            box(0.5, 0.06, 0.45, 0xdc2626, -0.25, 1.43, -0.05, g);
+            sph(0.03, 0x22c55e, -0.25, 1.2, 0.2, g);
+            [0.3, 0.5].forEach(x => cyl(0.06, 0.05, 0.1, 0xffffff, x, 0.91, 0.1, g, 12));
+            box(0.3, 0.2, 0.25, 0x94a3b8, 0.45, 0.96, -0.2, g);
+            return g;
+        }
+
+        function buildCooler() {
+            const g = new THREE.Group();
+            box(0.7, 1.0, 0.7, 0xe2e8f0, 0, 0.5, 0, g);
+            box(0.72, 0.06, 0.72, 0x94a3b8, 0, 1.0, 0, g);
+            const bottle = cyl(0.25, 0.25, 0.6, new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.7, roughness: 0.1 }), 0, 1.35, 0, g, 20);
+            bottle.castShadow = false;
+            sph(0.2, 0x7dd3fc, 0, 1.65, 0, g).scale.y = 0.6;
+            box(0.12, 0.08, 0.1, 0x3b82f6, -0.12, 0.85, 0.36, g);
+            box(0.12, 0.08, 0.1, 0xef4444, 0.12, 0.85, 0.36, g);
+            return g;
+        }
+
+        function buildSofa(w = 2.8, color = 0x14b8a6) {
+            const g = new THREE.Group();
+            box(w, 0.4, 1.1, color, 0, 0.3, 0, g);
+            box(w, 0.7, 0.3, color, 0, 0.75, -0.4, g);
+            box(0.3, 0.6, 1.1, color, -w / 2 + 0.15, 0.55, 0, g);
+            box(0.3, 0.6, 1.1, color, w / 2 - 0.15, 0.55, 0, g);
+            const n = Math.round((w - 0.6) / 1.1);
+            const cw = (w - 0.6) / n;
+            for (let i = 0; i < n; i++) box(cw - 0.04, 0.14, 0.8, 0x2dd4bf, -w / 2 + 0.3 + cw * (i + 0.5), 0.55, 0.12, g);
+            [[-1, -1], [1, -1], [-1, 1], [1, 1]].forEach(([sx, sz]) => box(0.08, 0.12, 0.08, 0x78350f, sx * (w / 2 - 0.1), 0.06, sz * 0.45, g));
+            box(0.35, 0.3, 0.12, 0xfbbf24, -w / 2 + 0.6, 0.85, -0.15, g).rotation.z = 0.2;
+            return g;
+        }
+
+        function buildArcade() {
+            const g = new THREE.Group();
+            const tex = canvasTexture(128, 128, (c) => {
+                c.fillStyle = '#111827'; c.fillRect(0, 0, 128, 128);
+                c.fillStyle = '#22d3ee'; for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) c.fillRect(20 + i * 26, 20 + j * 14, 16, 8);
+                c.fillStyle = '#f43f5e'; c.fillRect(54, 100, 20, 8);
+            });
+            box(1.1, 1.9, 1.0, 0x7c3aed, 0, 0.95, 0, g);
+            box(0.9, 0.7, 0.05, 0x111827, 0, 1.4, 0.5, g);
+            const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.6), new THREE.MeshBasicMaterial({ map: tex }));
+            scr.position.set(0, 1.4, 0.53); g.add(scr);
+            box(1.0, 0.1, 0.5, 0x4c1d95, 0, 0.95, 0.6, g);
+            cyl(0.03, 0.03, 0.15, 0x111827, -0.2, 1.05, 0.6, g, 8);
+            sph(0.06, 0xef4444, -0.2, 1.15, 0.6, g);
+            [0.1, 0.3].forEach(x => sph(0.04, 0xfbbf24, x, 1.02, 0.65, g));
+            return g;
+        }
+
+        function buildConferenceTable() {
+            const g = new THREE.Group();
+            box(4.4, 0.1, 1.7, 0xf8fafc, 0, 0.85, 0, g);
+            box(4.3, 0.05, 1.6, 0x64748b, 0, 0.78, 0, g);
+            box(0.3, 0.78, 1.0, 0x475569, -1.5, 0.39, 0, g);
+            box(0.3, 0.78, 1.0, 0x475569, 1.5, 0.39, 0, g);
+            [-1.4, 0, 1.4].forEach(x => {
+                const c1 = buildChair(0xf97316); c1.position.set(x, 0, -1.4); c1.rotation.y = Math.PI; g.add(c1);
+                const c2 = buildChair(0xf97316); c2.position.set(x, 0, 1.4); g.add(c2);
+            });
+            [-1.4, 0.2, 1.3].forEach((x, i) => box(0.35, 0.02, 0.25, 0xffffff, x, 0.915, i % 2 ? 0.3 : -0.3, g).rotation.y = i);
+            return g;
+        }
+
+        function buildKitchenCounter() {
+            const g = new THREE.Group();
+            box(6, 0.9, 1.2, 0xfef3c7, 0, 0.45, 0, g);
+            box(6.1, 0.08, 1.3, 0x475569, 0, 0.93, 0, g);
+            [-2, -0.7, 0.7, 2].forEach(x => box(1.1, 0.6, 0.03, 0xd6b97d, x, 0.45, 0.61, g));
+            // mesin kopi
+            box(0.55, 0.6, 0.45, 0x1f2937, -1.8, 1.27, 0, g);
+            box(0.55, 0.06, 0.45, 0xdc2626, -1.8, 1.6, 0, g);
+            sph(0.03, 0x22c55e, -1.8, 1.35, 0.23, g);
+            cyl(0.06, 0.05, 0.1, 0xffffff, -1.8, 1.0, 0.3, g, 12);
+            // microwave
+            box(0.8, 0.45, 0.5, 0xe5e7eb, 0, 1.2, 0, g);
+            box(0.5, 0.3, 0.02, 0x111827, -0.08, 1.2, 0.26, g);
+            // wastafel
+            box(0.9, 0.04, 0.6, 0xcbd5e1, 1.8, 0.97, 0, g);
+            cyl(0.04, 0.04, 0.35, 0x94a3b8, 1.8, 1.15, -0.2, g, 8);
+            // dinding atas: kabinet
+            box(5.6, 0.9, 0.5, 0xf5deb3, 0, 3.3, -0.35, g);
+            [-1.9, -0.6, 0.6, 1.9].forEach(x => box(1.2, 0.8, 0.03, 0xd9b36c, x, 3.3, -0.08, g));
+            const fr = new THREE.Group();
+            box(1.2, 2.2, 1.1, 0xf8fafc, 0, 1.1, 0, fr);
+            box(0.05, 0.8, 0.05, 0x94a3b8, 0.45, 1.4, 0.58, fr);
+            box(1.2, 0.03, 0.02, 0xcbd5e1, 0, 1.55, 0.56, fr);
+            fr.position.set(3.8, 0, 0); g.add(fr);
+            return g;
+        }
+
+        function buildServerRack() {
+            const g = new THREE.Group();
+            box(1.0, 2.2, 0.9, 0x1f2937, 0, 1.1, 0, g);
+            const leds = [];
+            for (let i = 0; i < 7; i++) {
+                box(0.88, 0.2, 0.04, 0x374151, 0, 0.25 + i * 0.3, 0.46, g);
+                for (let k = 0; k < 3; k++) {
+                    const led = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.02), new THREE.MeshBasicMaterial({ color: 0x22c55e }));
+                    led.position.set(-0.3 + k * 0.12, 0.25 + i * 0.3, 0.49);
+                    g.add(led); leds.push(led);
+                }
+            }
+            g.userData.leds = leds;
+            return g;
+        }
+
+        function buildPrinter() {
+            const g = new THREE.Group();
+            box(1.4, 0.85, 0.9, 0x94a3b8, 0, 0.425, 0, g);
+            box(1.0, 0.4, 0.7, 0xf1f5f9, 0, 1.05, 0, g);
+            box(1.0, 0.04, 0.5, 0x1f2937, 0, 1.27, 0, g);
+            box(0.5, 0.02, 0.35, 0xffffff, 0, 1.28, 0.1, g);
+            box(0.3, 0.02, 0.2, 0xffffff, 0.3, 0.88, 0.45, g);
+            return g;
+        }
+
+        function buildCoffeeTable() {
+            const g = new THREE.Group();
+            box(1.7, 0.08, 0.9, 0xd6a867, 0, 0.45, 0, g);
+            [[-0.75, -0.35], [0.75, -0.35], [-0.75, 0.35], [0.75, 0.35]].forEach(([x, z]) => box(0.07, 0.42, 0.07, 0x7c4a1e, x, 0.21, z, g));
+            box(0.3, 0.04, 0.4, 0xef4444, -0.4, 0.51, 0, g);
+            cyl(0.07, 0.06, 0.1, 0xffffff, 0.3, 0.54, 0.1, g, 12);
+            return g;
+        }
+
+        function addRug(x, z, w, d, color, border) {
+            box(w + 0.3, 0.02, d + 0.3, border, x, 0.025, z, scene).castShadow = false;
+            box(w, 0.03, d, color, x, 0.035, z, scene).castShadow = false;
+        }
+
+        // =====================================================================
+        //  RINTANGAN, GRID & PATHFINDING
+        // =====================================================================
+        const CELL = 0.5;
+        const COLS = (ROOM.maxX - ROOM.minX) / CELL;
+        const ROWS = (ROOM.maxZ - ROOM.minZ) / CELL;
+        const AGENT_R = 0.3;
+        const obstacles = [];          // { nav:{x,z,w,d}, occ:{x,z,w,d} }
+        const spots = [];              // titik aktivitas
+        const desks = [];
+        let blocked = new Uint8Array(COLS * ROWS);
+
+        const cellOf = (x, z) => ({ c: Math.floor((x - ROOM.minX) / CELL), r: Math.floor((z - ROOM.minZ) / CELL) });
+        const centerOf = (c, r) => ({ x: ROOM.minX + (c + 0.5) * CELL, z: ROOM.minZ + (r + 0.5) * CELL });
+        const isBlocked = (c, r) => c < 0 || r < 0 || c >= COLS || r >= ROWS || blocked[r * COLS + c] === 1;
+        const distance = (a, b) => Math.hypot(b.x - a.x, b.z - a.z);
+
+        function rebuildGrid() {
+            blocked = new Uint8Array(COLS * ROWS);
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const p = centerOf(c, r);
+                    let b = p.x - ROOM.minX < AGENT_R || ROOM.maxX - p.x < AGENT_R || p.z - ROOM.minZ < AGENT_R || ROOM.maxZ - p.z < AGENT_R;
+                    for (let k = 0; !b && k < obstacles.length; k++) {
+                        const o = obstacles[k].nav;
+                        b = Math.abs(p.x - o.x) < o.w / 2 + AGENT_R && Math.abs(p.z - o.z) < o.d / 2 + AGENT_R;
+                    }
+                    if (b) blocked[r * COLS + c] = 1;
+                }
+            }
+        }
+
+        function nearestFree(x, z) {
+            const o = cellOf(x, z);
+            const cc = clamp(o.c, 0, COLS - 1), rr = clamp(o.r, 0, ROWS - 1);
+            if (!isBlocked(cc, rr)) return { c: cc, r: rr };
+            for (let rad = 1; rad <= 30; rad++) {
+                let best = null, bd = Infinity;
+                for (let dr = -rad; dr <= rad; dr++) {
+                    for (let dc = -rad; dc <= rad; dc++) {
+                        if (Math.max(Math.abs(dc), Math.abs(dr)) !== rad) continue;
+                        const c = cc + dc, r = rr + dr;
+                        if (isBlocked(c, r)) continue;
+                        const p = centerOf(c, r), d = Math.hypot(p.x - x, p.z - z);
+                        if (d < bd) { bd = d; best = { c, r }; }
+                    }
+                }
+                if (best) return best;
+            }
+            return null;
+        }
+
+        // Pemeriksaan kontinu (bukan per kotak grid) supaya sudut perabot tidak terserempet
+        function pointFree(x, z) {
+            const r = AGENT_R - 0.03;
+            if (x - ROOM.minX < r || ROOM.maxX - x < r || z - ROOM.minZ < r || ROOM.maxZ - z < r) return false;
+            for (let k = 0; k < obstacles.length; k++) {
+                const o = obstacles[k].nav;
+                if (Math.abs(x - o.x) < o.w / 2 + r && Math.abs(z - o.z) < o.d / 2 + r) return false;
+            }
+            return true;
+        }
+        function lineClear(a, b) {
+            const n = Math.ceil(distance(a, b) / 0.1);
+            for (let i = 0; i <= n; i++) {
+                const t = n ? i / n : 0;
+                if (!pointFree(lerp(a.x, b.x, t), lerp(a.z, b.z, t))) return false;
+            }
+            return true;
+        }
+
+        const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.4142], [1, -1, 1.4142], [-1, 1, 1.4142], [-1, -1, 1.4142]];
+
+        function findPath(from, to) {
+            const s = nearestFree(from.x, from.z), g = nearestFree(to.x, to.z);
+            if (!s || !g) return null;
+            const N = COLS * ROWS;
+            const gs = new Float32Array(N).fill(Infinity), fs = new Float32Array(N);
+            const parent = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+            const si = s.r * COLS + s.c, gi = g.r * COLS + g.c;
+            const h = i => {
+                const dx = Math.abs((i % COLS) - g.c), dz = Math.abs(((i / COLS) | 0) - g.r);
+                return dx + dz - 0.5858 * Math.min(dx, dz);
+            };
+            gs[si] = 0; fs[si] = h(si);
+            const open = [si];
+            while (open.length) {
+                let bi = 0;
+                for (let k = 1; k < open.length; k++) if (fs[open[k]] < fs[open[bi]]) bi = k;
+                const cur = open.splice(bi, 1)[0];
+                if (cur === gi) break;
+                closed[cur] = 1;
+                const c = cur % COLS, r = (cur / COLS) | 0;
+                for (const [dc, dr, cost] of DIRS) {
+                    const nc = c + dc, nr = r + dr;
+                    if (isBlocked(nc, nr)) continue;
+                    if (dc && dr && (isBlocked(c + dc, r) || isBlocked(c, r + dr))) continue;
+                    const ni = nr * COLS + nc;
+                    if (closed[ni]) continue;
+                    const ng = gs[cur] + cost;
+                    if (ng < gs[ni]) {
+                        gs[ni] = ng; parent[ni] = cur; fs[ni] = ng + h(ni);
+                        if (!open.includes(ni)) open.push(ni);
+                    }
+                }
+            }
+            if (gi !== si && parent[gi] === -1) return null;
+            const cells = [];
+            for (let i = gi; i !== -1; i = parent[i]) cells.push(i);
+            cells.reverse();
+            const pts = cells.map(i => centerOf(i % COLS, (i / COLS) | 0));
+            const out = [pts[0]];
+            let i = 0;
+            while (i < pts.length - 1) {
+                let j = pts.length - 1;
+                while (j > i + 1 && !lineClear(pts[i], pts[j])) j--;
+                out.push(pts[j]);
+                i = j;
+            }
+            return out;
+        }
+
+        // Semua titik penting harus bisa dicapai dari lorong utama
+        function targetsReachable(extra = []) {
+            const start = nearestFree(0, 1.5);
+            if (!start) return false;
+            const seen = new Uint8Array(COLS * ROWS);
+            const stack = [start.r * COLS + start.c];
+            seen[stack[0]] = 1;
+            while (stack.length) {
+                const cur = stack.pop(), c = cur % COLS, r = (cur / COLS) | 0;
+                for (const [dc, dr] of DIRS) {
+                    const nc = c + dc, nr = r + dr;
+                    if (isBlocked(nc, nr)) continue;
+                    if (dc && dr && (isBlocked(c + dc, r) || isBlocked(c, r + dr))) continue;
+                    const ni = nr * COLS + nc;
+                    if (!seen[ni]) { seen[ni] = 1; stack.push(ni); }
+                }
+            }
+            const targets = [{ x: 0, z: 8.25 }, ...desks.map(d => d.seat), ...spots];
+            const exact = extra.every(t => { const c = cellOf(t.x, t.z); return !isBlocked(c.c, c.r) && seen[c.r * COLS + c.c]; });
+            return exact && targets.every(t => { const n = nearestFree(t.x, t.z); return n && seen[n.r * COLS + n.c]; });
+        }
+
+        // =====================================================================
+        //  DAFTAR BARANG, TOKO & PENEMPATAN
+        // =====================================================================
+        const ITEMS = {
+            desk: {
+                name: 'Meja Kerja + PC', icon: '🖥️', price: 250, w: 3.2, d: 1.8, occ: { dx: 0, dz: 0.7, w: 3.2, d: 3.2 },
+                desc: 'Satu tempat kerja baru. Dibutuhkan untuk merekrut karyawan.',
+                build: () => buildDesk(pick(['#22d3ee', '#a3e635', '#f472b6']), pick([0x0ea5e9, 0x22c55e, 0xf59e0b, 0xa855f7]))
+            },
+            plant: { name: 'Tanaman Hias', icon: '🪴', price: 40, w: 0.9, d: 0.9, morale: 2, desc: '+2 semangat tim', build: () => buildPlant(1) },
+            shelf: {
+                name: 'Rak Buku', icon: '📚', price: 120, w: 2.4, d: 0.8, morale: 1, prod: 0.03, desc: '+3% produktivitas, +1 semangat', build: () => buildBookshelf(2.4),
+                spots: (x, z) => [{ x, z: z + 1.0, face: Math.PI, pose: 'read', label: 'Membaca referensi', weight: 2 }]
+            },
+            coffee: {
+                name: 'Stasiun Kopi', icon: '☕', price: 100, w: 1.4, d: 0.9, morale: 4, prod: 0.02, desc: '+2% produktivitas, +4 semangat', build: buildCoffeeStation,
+                spots: (x, z) => [{ x, z: z + 1.0, face: Math.PI, pose: 'drink', label: 'Ngopi sebentar', weight: 3 }]
+            },
+            cooler: {
+                name: 'Dispenser Air', icon: '🚰', price: 80, w: 0.8, d: 0.8, morale: 3, desc: '+3 semangat tim', build: buildCooler,
+                spots: (x, z) => [{ x, z: z + 0.9, face: Math.PI, pose: 'drink', label: 'Minum air', weight: 2 }]
+            },
+            sofa: {
+                name: 'Sofa Santai', icon: '🛋️', price: 200, w: 2.8, d: 1.2, morale: 5, desc: '+5 semangat tim', build: () => buildSofa(2.8, pick([0xf97316, 0x8b5cf6, 0xec4899])),
+                spots: (x, z) => [-0.7, 0.7].map(dx => ({ x: x + dx, z: z + 0.05, face: 0, pose: 'sit', label: 'Bersantai di sofa', weight: 3, approach: { x: x + dx, z: z + 1.15 } }))
+            },
+            arcade: {
+                name: 'Mesin Arkade', icon: '🕹️', price: 300, w: 1.3, d: 1.1, morale: 8, desc: '+8 semangat tim', build: buildArcade,
+                spots: (x, z) => [{ x, z: z + 1.3, face: Math.PI, pose: 'play', label: 'Main arkade', weight: 3 }]
+            }
+        };
+        const UPGRADES = {
+            pc: { name: 'Upgrade Komputer', icon: '⚡', price: 300, prod: 0.15, desc: 'Monitor ganda di semua meja, +15% produktivitas' },
+            course: { name: 'Pelatihan Tim', icon: '🎓', price: 200, prod: 0.10, desc: '+10% produktivitas' }
+        };
+        const HIRE_COST = 300, SALARY = 30;
+        const FIXED_MORALE = 10;
+
+        let nextObjectId = 1;
+        const placedItems = [];   // yang dibeli pemain (untuk simpan & efek)
+
+        function addObject(group, x, z, o = {}) {
+            group.position.set(x, 0, z);
+            if (o.rotY) group.rotation.y = o.rotY;
+            scene.add(group);
+            const rec = { id: nextObjectId++, group, x, z, spots: [] };
+            if (o.nav) {
+                rec.obstacle = { nav: o.nav, occ: o.occ || o.nav };
+                obstacles.push(rec.obstacle);
+            }
+            (o.spots || []).forEach(s => { s.takenBy = null; rec.spots.push(s); spots.push(s); });
+            return rec;
+        }
+
+        function occRect(type, x, z) {
+            const d = ITEMS[type];
+            return d.occ ? { x: x + d.occ.dx, z: z + d.occ.dz, w: d.occ.w, d: d.occ.d } : { x, z, w: d.w, d: d.d };
+        }
+        const overlap = (a, b, m) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 + m && Math.abs(a.z - b.z) < (a.d + b.d) / 2 + m;
+
+        function placementError(type, x, z) {
+            const r = occRect(type, x, z);
+            if (r.x - r.w / 2 < ROOM.minX - 1e-6 || r.x + r.w / 2 > ROOM.maxX + 1e-6 || r.z - r.d / 2 < ROOM.minZ - 1e-6 || r.z + r.d / 2 > ROOM.maxZ + 1e-6) return 'Di luar ruangan';
+            if (obstacles.some(o => overlap(r, o.occ, 0.2))) return 'Terhalang benda lain';
+            const def = ITEMS[type];
+            const tmp = { nav: { x, z, w: def.w, d: def.d }, occ: r };
+            obstacles.push(tmp);
+            rebuildGrid();
+            const approaches = def.spots ? def.spots(x, z).filter(sp => sp.approach).map(sp => sp.approach) : [];
+            let ok = targetsReachable(approaches);
+            if (ok && def.spots) ok = def.spots(x, z).every(sp => nearestFree(sp.x, sp.z));
+            obstacles.pop();
+            rebuildGrid();
+            return ok ? null : 'Menutup jalan agent';
+        }
+
+        function placeItem(type, x, z) {
+            const def = ITEMS[type];
+            const nav = { x, z, w: def.w, d: def.d };
+            const group = def.build();
+            const rec = addObject(group, x, z, { nav, occ: occRect(type, x, z), spots: def.spots ? def.spots(x, z) : [] });
+            rec.type = type;
+            placedItems.push(rec);
+            if (type === 'desk') {
+                setDeskLevel(group, state.pc);
+                desks.push({ x, z, group, occupant: null, seat: { x, z: z + 1.45 } });
+            }
+            rebuildGrid();
+            return rec;
+        }
+
+        // ---------- toko ----------
+        let activeTab = 'shop';
+        function renderShop() {
+            const list = $('shop-list');
+            list.replaceChildren();
+            const section = t => list.append(el('div', 'text-[10px] font-bold text-slate-400 uppercase tracking-wider pt-1', t));
+            function row(icon, name, desc, price, onClick, extraNote) {
+                const b = el('button', 'shop-row');
+                b.dataset.price = price;
+                b.append(el('span', 'text-2xl', icon));
+                const mid = el('span', 'flex-1 min-w-0');
+                mid.append(el('span', 'block font-bold text-slate-800', name), el('span', 'block text-[10px] text-slate-500', extraNote || desc));
+                b.append(mid, el('span', 'font-extrabold text-emerald-600', price ? fmt(price) : '—'));
+                b.addEventListener('click', onClick);
+                list.append(b);
+                return b;
+            }
+            section('Karyawan');
+            const freeDesks = desks.filter(d => !d.occupant).length;
+            const hireBtn = row('👤', 'Rekrut Karyawan', '', HIRE_COST, hireAgent,
+                agents.length >= 4 + HIRE_POOL.length ? 'Tim sudah penuh' : `Butuh meja kosong (tersedia: ${freeDesks}) · gaji ${fmt(SALARY)}/hari`);
+            hireBtn.dataset.kind = 'hire';
+            section('Furnitur & Dekorasi');
+            Object.entries(ITEMS).forEach(([type, d]) => {
+                const b = row(d.icon, d.name, d.desc, d.price, () => startPlacement(type));
+                b.dataset.kind = 'item';
+            });
+            section('Peningkatan');
+            Object.entries(UPGRADES).forEach(([key, u]) => {
+                const owned = state[key] > 0;
+                const b = row(u.icon, u.name, u.desc, owned ? 0 : u.price, () => buyUpgrade(key), owned ? 'Sudah dimiliki ✓' : u.desc);
+                b.dataset.kind = 'upgrade';
+                if (owned) b.disabled = true;
+            });
+            refreshShop();
+        }
+        function refreshShop() {
+            $('shop-list').querySelectorAll('.shop-row').forEach(b => {
+                const price = Number(b.dataset.price);
+                const owned = b.dataset.kind === 'upgrade' && price === 0;
+                b.disabled = owned || (price > 0 && state.money < price);
+            });
+        }
+        function setTab(tab) {
+            activeTab = tab;
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+            $('shop-list').classList.toggle('hidden', tab !== 'shop');
+            $('artifact-panel').classList.toggle('hidden', tab !== 'artifacts');
+        }
+
+        function buyUpgrade(key) {
+            const u = UPGRADES[key];
+            if (state[key] > 0) return;
+            if (state.money < u.price) { toast('Uang tidak cukup', 'bad'); return; }
+            state.money -= u.price;
+            state[key] = 1;
+            if (key === 'pc') desks.forEach(d => setDeskLevel(d.group, 1));
+            toast(`${u.name} dibeli!`, 'good');
+            statsChanged(); renderShop(); saveGame();
+        }
+
+        // ---------- mode penempatan ----------
+        let placing = null;      // { type, ghost, footprint, x, z, error }
+        const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+        const raycaster = new THREE.Raycaster();
+        const pointerNdc = new THREE.Vector2();
+
+        function startPlacement(type) {
+            const d = ITEMS[type];
+            if (state.money < d.price) { toast('Uang tidak cukup', 'bad'); return; }
+            cancelPlacement();
+            const ghost = d.build();
+            ghost.traverse(o => {
+                if (o.isMesh) {
+                    o.material = o.material.clone();
+                    o.material.transparent = true;
+                    o.material.opacity = 0.6;
+                    o.castShadow = false;
+                }
+            });
+            const r = occRect(type, 0, 0);
+            const fp = new THREE.Mesh(new THREE.PlaneGeometry(r.w, r.d), new THREE.MeshBasicMaterial({ color: 0x22c55e, transparent: true, opacity: 0.4, depthWrite: false }));
+            fp.rotation.x = -Math.PI / 2;
+            fp.position.set(r.x, 0.06, r.z);
+            const root = new THREE.Group();
+            root.add(ghost, fp);
+            root.visible = false;
+            scene.add(root);
+            placing = { type, root, fp, x: 0, z: 0, error: 'init', key: '' };
+            $('build-name').textContent = d.name;
+            document.body.classList.add('placing');
+        }
+        function cancelPlacement() {
+            if (!placing) return;
+            scene.remove(placing.root);
+            placing = null;
+            document.body.classList.remove('placing');
+        }
+        function updateGhost(e) {
+            if (!placing) return;
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointerNdc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+            raycaster.setFromCamera(pointerNdc, camera);
+            const hit = new THREE.Vector3();
+            if (!raycaster.ray.intersectPlane(floorPlane, hit)) return;
+            const x = Math.round(hit.x * 2) / 2, z = Math.round(hit.z * 2) / 2;
+            placing.root.visible = true;
+            placing.root.position.set(x, 0, z);
+            const key = x + ',' + z;
+            if (key === placing.key) return;
+            placing.key = key; placing.x = x; placing.z = z;
+            placing.error = placementError(placing.type, x, z);
+            placing.fp.material.color.setHex(placing.error ? 0xef4444 : 0x22c55e);
+        }
+        function confirmPlacement() {
+            if (!placing || !placing.root.visible) return;
+            if (placing.error) { toast(placing.error, 'bad'); return; }
+            const { type, x, z } = placing;
+            const d = ITEMS[type];
+            if (state.money < d.price) { toast('Uang tidak cukup', 'bad'); cancelPlacement(); return; }
+            state.money -= d.price;
+            placeItem(type, x, z);
+            toast(`${d.name} ditaruh!`, 'good');
+            cancelPlacement();
+            statsChanged(); renderShop(); saveGame();
+        }
+
+        // klik vs geser kamera
+        let pointerDown = null;
+        renderer.domElement.addEventListener('pointermove', updateGhost);
+        renderer.domElement.addEventListener('pointerdown', e => { pointerDown = { x: e.clientX, y: e.clientY, button: e.button }; updateGhost(e); });
+        renderer.domElement.addEventListener('pointerup', e => {
+            if (!pointerDown) return;
+            const moved = Math.hypot(e.clientX - pointerDown.x, e.clientY - pointerDown.y) > 6;
+            const button = pointerDown.button;
+            pointerDown = null;
+            if (moved || button !== 0) return;
+            if (placing) { updateGhost(e); confirmPlacement(); return; }
+            pickAgentAt(e);
+        });
+        renderer.domElement.addEventListener('contextmenu', e => { if (placing) { e.preventDefault(); cancelPlacement(); } });
+        window.addEventListener('keydown', e => { if (e.key === 'Escape') cancelPlacement(); });
+
+        // =====================================================================
+        //  KARAKTER MANUSIA
+        // =====================================================================
+        const HIP_Y = 0.86, BODY_SCALE = 1.0;
+        const SIT_Y = 0.5 - HIP_Y * BODY_SCALE;
+
+        function makeHuman(o) {
+            const body = new THREE.Group();
+            body.scale.setScalar(BODY_SCALE);
+            const hips = new THREE.Group();
+            hips.position.y = HIP_Y;
+            body.add(hips);
+            const torso = new THREE.Group();
+            hips.add(torso);
+            box(0.46, 0.18, 0.26, o.pants, 0, 0.06, 0, torso);
+            box(0.52, 0.5, 0.28, o.shirt, 0, 0.37, 0, torso);
+            box(0.54, 0.06, 0.3, o.shirt, 0, 0.6, 0, torso);
+
+            const shoulder = [], elbow = [];
+            [-1, 1].forEach(side => {
+                const sh = new THREE.Group();
+                sh.position.set(side * 0.34, 0.56, 0);
+                torso.add(sh);
+                box(0.15, 0.3, 0.15, o.shirt, 0, -0.14, 0, sh);
+                const el2 = new THREE.Group();
+                el2.position.y = -0.29;
+                sh.add(el2);
+                box(0.12, 0.26, 0.12, o.skin, 0, -0.12, 0, el2);
+                sph(0.075, o.skin, 0, -0.28, 0, el2);
+                shoulder.push(sh); elbow.push(el2);
+            });
+
+            cyl(0.065, 0.07, 0.1, o.skin, 0, 0.67, 0, torso, 10);
+            const head = new THREE.Group();
+            head.position.y = 0.92;
+            torso.add(head);
+            sph(0.2, o.skin, 0, 0, 0, head).scale.set(1, 1.06, 1);
+            [-1, 1].forEach(s => sph(0.028, 0x111827, s * 0.075, 0.02, 0.185, head));
+            [-1, 1].forEach(s => sph(0.04, o.skin, s * 0.2, 0, 0, head).scale.set(0.5, 1, 0.8));
+            sph(0.026, o.skin, 0, -0.025, 0.2, head);
+            box(0.07, 0.014, 0.01, 0xb4535a, 0, -0.085, 0.195, head).castShadow = false;
+            [-1, 1].forEach(s => box(0.07, 0.012, 0.01, o.hair, s * 0.075, 0.075, 0.19, head).castShadow = false);
+
+            const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.215, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), mat(o.hair));
+            hairCap.rotation.x = -0.35; hairCap.position.set(0, 0.015, -0.01); hairCap.castShadow = true;
+            head.add(hairCap);
+            if (o.hairStyle === 'long') {
+                box(0.42, 0.5, 0.12, o.hair, 0, -0.12, -0.14, head);
+                [-1, 1].forEach(s => box(0.06, 0.34, 0.2, o.hair, s * 0.19, -0.03, -0.02, head));
+            } else if (o.hairStyle === 'bun') {
+                sph(0.09, o.hair, 0, 0.2, -0.14, head);
+            } else if (o.hairStyle === 'cap') {
+                const cap = new THREE.Mesh(new THREE.SphereGeometry(0.225, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), mat(o.capColor || 0xef4444));
+                cap.rotation.x = -0.2; cap.position.set(0, 0.03, 0); cap.castShadow = true; head.add(cap);
+                box(0.3, 0.025, 0.2, o.capColor || 0xef4444, 0, 0.1, 0.22, head).rotation.x = 0.15;
+            } else if (o.hairStyle === 'spiky') {
+                for (let i = 0; i < 5; i++) box(0.07, 0.12, 0.07, o.hair, (i - 2) * 0.07, 0.22, -0.02 - Math.abs(i - 2) * 0.02, head).rotation.z = (i - 2) * 0.2;
+            }
+
+            if (o.acc === 'glasses') {
+                [-1, 1].forEach(s => {
+                    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.009, 8, 16), mat(0x111827));
+                    ring.position.set(s * 0.075, 0.025, 0.195); head.add(ring);
+                });
+                box(0.05, 0.01, 0.01, 0x111827, 0, 0.03, 0.2, head);
+            } else if (o.acc === 'headphones') {
+                const band = new THREE.Mesh(new THREE.TorusGeometry(0.225, 0.02, 8, 24, Math.PI), mat(0x1f2937));
+                band.position.y = 0.01; band.castShadow = true; head.add(band);
+                [-1, 1].forEach(s => { const cup = cyl(0.07, 0.07, 0.05, 0xf97316, s * 0.22, 0, 0, head, 14); cup.rotation.z = Math.PI / 2; });
+            } else if (o.acc === 'tie') {
+                box(0.07, 0.3, 0.03, 0xdc2626, 0, 0.36, 0.15, torso);
+                box(0.09, 0.07, 0.04, 0xb91c1c, 0, 0.55, 0.15, torso);
+            } else if (o.acc === 'lanyard') {
+                box(0.04, 0.34, 0.02, 0xf59e0b, 0, 0.4, 0.15, torso);
+                box(0.12, 0.16, 0.02, 0xffffff, 0, 0.2, 0.15, torso);
+            }
+
+            const thigh = [], knee = [];
+            [-1, 1].forEach(side => {
+                const th = new THREE.Group();
+                th.position.set(side * 0.13, 0, 0);
+                hips.add(th);
+                box(0.18, 0.42, 0.18, o.pants, 0, -0.21, 0, th);
+                const kn = new THREE.Group();
+                kn.position.y = -0.42;
+                th.add(kn);
+                box(0.15, 0.38, 0.15, o.pants, 0, -0.19, 0, kn);
+                box(0.17, 0.08, 0.3, 0x1f2937, 0, -0.4, 0.05, kn);
+                thigh.push(th); knee.push(kn);
+            });
+            return { body, rig: { hips, torso, head, shoulder, elbow, thigh, knee } };
+        }
+
+        function makeLabel() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 300; canvas.height = 64;
+            const tex = new THREE.CanvasTexture(canvas);
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+            sprite.scale.set(2.3, 0.49, 1);
+            sprite.renderOrder = 10;
+            return { sprite, canvas, tex, key: '' };
+        }
+        function drawLabel(a) {
+            const key = a.name + '|' + a.icon + '|' + (selectedAgentId === a.id);
+            if (key === a.label.key) return;
+            a.label.key = key;
+            const c = a.label.canvas, g = c.getContext('2d');
+            g.clearRect(0, 0, c.width, c.height);
+            g.fillStyle = selectedAgentId === a.id ? '#fef9c3' : 'rgba(255,255,255,0.94)';
+            roundRect(g, 2, 2, c.width - 4, c.height - 4, 22); g.fill();
+            g.lineWidth = 3; g.strokeStyle = hex(a.shirt); g.stroke();
+            g.fillStyle = hex(a.shirt); g.beginPath(); g.arc(28, 32, 11, 0, 7); g.fill();
+            g.fillStyle = '#0f172a'; g.font = 'bold 26px sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
+            g.fillText(a.name, 48, 34);
+            g.font = '26px sans-serif'; g.textAlign = 'right';
+            g.fillText(a.icon, c.width - 14, 34);
+            a.label.tex.needsUpdate = true;
+        }
+
+        // =====================================================================
+        //  AGEN
+        // =====================================================================
+        const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
+        const CORE_TEAM = [
+            { id: 'pm', name: 'Aura', role: 'Project Manager', shirt: 0x06b6d4, pants: 0x334155, hair: 0x4a2c17, hairStyle: 'long', acc: 'lanyard', skin: SKINS[0],
+              trait: 'Strategis & rapi. Memimpin rapat di depan papan proyek.', thoughts: ['Menyusun roadmap tim...', 'Mengecek tenggat proyek...', 'Menyiapkan agenda rapat...'] },
+            { id: 'researcher', name: 'Nova', role: 'AI Researcher', shirt: 0x10b981, pants: 0x1f2937, hair: 0x111827, hairStyle: 'bun', acc: 'glasses', skin: SKINS[4],
+              trait: 'Analitis & penasaran. Mengumpulkan data dan referensi.', thoughts: ['Membaca paper terbaru...', 'Membandingkan arsitektur model...', 'Mencatat temuan menarik...'] },
+            { id: 'developer', name: 'Devon', role: 'Full-Stack Dev', shirt: 0xf59e0b, pants: 0x1e3a5f, hair: 0x7c2d12, hairStyle: 'spiky', acc: 'headphones', skin: SKINS[2],
+              trait: 'Fokus & cepat menulis kode. Betah di depan komputer.', thoughts: ['Merapikan modul orkestrator...', 'Refactor fungsi lama...', 'Menulis unit test...'] },
+            { id: 'reviewer', name: 'Kael', role: 'Quality & Security', shirt: 0xef4444, pants: 0x27272a, hair: 0x1f2937, hairStyle: 'short', acc: 'tie', skin: SKINS[3],
+              trait: 'Teliti & kritis. Memeriksa kualitas dan keamanan.', thoughts: ['Memeriksa batas keamanan...', 'Mencari edge case...', 'Meninjau pull request...'] }
+        ];
+        const HIRE_POOL = [
+            { id: 'h1', name: 'Mira', role: 'UI Designer', shirt: 0xa855f7, pants: 0x374151, hair: 0xc2410c, hairStyle: 'long', acc: 'none', skin: SKINS[1],
+              trait: 'Kreatif. Membuat antarmuka yang enak dipandang.', thoughts: ['Memilih palet warna...', 'Merapikan layout...'] },
+            { id: 'h2', name: 'Rio', role: 'DevOps', shirt: 0x14b8a6, pants: 0x1e293b, hair: 0x111827, hairStyle: 'short', acc: 'headphones', skin: SKINS[2],
+              trait: 'Tenang saat server panik.', thoughts: ['Memantau server...', 'Menyiapkan pipeline CI...'] },
+            { id: 'h3', name: 'Tika', role: 'QA Tester', shirt: 0xec4899, pants: 0x334155, hair: 0x3b1f0a, hairStyle: 'bun', acc: 'glasses', skin: SKINS[0],
+              trait: 'Suka mencari bug yang tersembunyi.', thoughts: ['Mencoba kasus aneh...', 'Menulis laporan bug...'] },
+            { id: 'h4', name: 'Bima', role: 'Data Analyst', shirt: 0x6366f1, pants: 0x1f2937, hair: 0x111827, hairStyle: 'cap', capColor: 0x2563eb, acc: 'lanyard', skin: SKINS[3],
+              trait: 'Suka angka dan grafik.', thoughts: ['Membersihkan dataset...', 'Membuat dashboard...'] }
+        ];
+
+        const agents = [];
+        const agentById = {};
+        let selectedAgentId = 'pm';
+
+        function createAgent(def, deskRec, at) {
+            const { body, rig } = makeHuman(def);
+            const root = new THREE.Group();
+            root.add(body);
+            const label = makeLabel();
+            label.sprite.position.y = 2.45;
+            root.add(label.sprite);
+            const start = at || deskRec.seat;
+            root.position.set(start.x, 0, start.z);
+            root.rotation.y = at ? 0 : Math.PI;
+            scene.add(root);
+            const a = Object.assign({}, def, {
+                group: root, body, rig, label, desk: deskRec,
+                path: [], pose: 'type', arrivePose: 'type', moving: false, walkPhase: Math.random() * 6,
+                face: Math.PI, status: 'Siap bekerja', thought: def.thoughts[0], icon: '💻',
+                busy: false, idleTimer: rand(3, 9), spot: null, talk: 0
+            });
+            a.pose = at ? 'idle' : 'type';
+            deskRec.occupant = a.id;
+            agents.push(a);
+            agentById[a.id] = a;
+            body.userData.agentId = a.id;
+            drawLabel(a);
+            return a;
+        }
+
+        const POSE_ICON = { type: '💻', sit: '😌', write: '📝', drink: '☕', play: '🎮', read: '📖', chat: '💬', idle: '🙂', walk: '🚶' };
+
+        function releaseSpot(a) { if (a.spot) { a.spot.takenBy = null; a.spot = null; } }
+
+        function goTo(a, x, z, o = {}) {
+            const prev = a.spot;
+            releaseSpot(a);
+            if (o.spot) { o.spot.takenBy = a.id; a.spot = o.spot; }
+            let from = { x: a.group.position.x, z: a.group.position.z };
+            const lead = [];
+            // Keluar dari tempat duduk lewat sisi depan, bukan menembus sofa
+            if (prev && prev.approach && distance(from, prev) < 0.4) { lead.push(prev.approach); from = prev.approach; }
+            const via = o.spot && o.spot.approach;
+            let path = distance(from, { x, z }) < 0.06 ? [] : (findPath(from, via || { x, z }) || [via || { x, z }]);
+            if (path.length && distance(path[path.length - 1], { x, z }) > 0.01) path.push({ x, z });
+            path = lead.concat(path);
+            a.path = path;
+            a.arrivePose = o.pose || 'idle';
+            a.face = o.face;
+            a.status = o.label || 'Berjalan';
+            if (o.thought) a.thought = o.thought;
+            a.moving = path.length > 0;
+            if (!a.moving) a.pose = a.arrivePose;
+        }
+        const workAtDesk = a => goTo(a, a.desk.seat.x, a.desk.seat.z, { pose: 'type', face: Math.PI, label: 'Bekerja di meja', thought: pick(a.thoughts) });
+        const useSpot = (a, s) => goTo(a, s.x, s.z, { pose: s.pose, face: s.face, label: s.label, spot: s, thought: s.label });
+
+        function chooseActivity(a) {
+            const opts = [{ w: 5, run: () => workAtDesk(a) }];
+            spots.forEach(s => { if (!s.taskOnly && !s.takenBy) opts.push({ w: s.weight || 2, run: () => useSpot(a, s) }); });
+            let r = Math.random() * opts.reduce((t, o) => t + o.w, 0);
+            for (const o of opts) { r -= o.w; if (r <= 0) { o.run(); return; } }
+            opts[0].run();
+        }
+
+        function turnToward(group, angle, amount) {
+            const diff = angle - group.rotation.y;
+            group.rotation.y += Math.atan2(Math.sin(diff), Math.cos(diff)) * amount;
+        }
+
+        const WALK_SPEED = 3;
+        function poseTargets(a, time) {
+            const p = a.moving ? 'walk' : a.pose;
+            const t = { th: [0, 0], kn: [0, 0], sh: [0.04, 0.04], el: [-0.12, -0.12], torso: 0, head: 0, y: 0 };
+            const breathe = Math.sin(time * 2 + a.walkPhase) * 0.02;
+            switch (p) {
+                case 'walk': {
+                    const s = Math.sin(a.walkPhase);
+                    t.th = [s * 0.75, -s * 0.75]; t.kn = [Math.max(0, s) * 0.9, Math.max(0, -s) * 0.9];
+                    t.sh = [-s * 0.6, s * 0.6]; t.el = [-0.3, -0.3]; t.torso = 0.06;
+                    break;
+                }
+                case 'type':
+                    t.th = [-1.5, -1.5]; t.kn = [1.5, 1.5];
+                    t.sh = [-0.75, -0.75];
+                    t.el = [-1.0 + Math.sin(time * 17) * 0.07, -1.0 + Math.sin(time * 15 + 1) * 0.07];
+                    t.torso = 0.1; t.head = 0.12; t.y = SIT_Y;
+                    break;
+                case 'sit':
+                    t.th = [-1.5, -1.5]; t.kn = [1.5, 1.5];
+                    t.sh = [-0.2, -0.25]; t.el = [-0.9, -0.9 + Math.sin(time * 1.5) * 0.1];
+                    t.torso = -0.08; t.y = SIT_Y;
+                    break;
+                case 'write':
+                    t.sh[1] = -2.0 + Math.sin(time * 5) * 0.12; t.el[1] = -0.35 + Math.sin(time * 7) * 0.15;
+                    t.head = -0.1;
+                    break;
+                case 'drink': {
+                    const up = Math.sin(time * 1.1 + a.walkPhase) > 0;
+                    t.sh[1] = up ? -1.7 : -0.5; t.el[1] = up ? -1.9 : -1.2; t.head = up ? -0.12 : 0.05;
+                    break;
+                }
+                case 'play':
+                    t.sh = [-1.0, -1.0]; t.el = [-0.9 + Math.sin(time * 9) * 0.1, -0.9 + Math.sin(time * 11) * 0.1];
+                    t.torso = 0.08; t.head = -0.05;
+                    break;
+                case 'read':
+                    t.sh = [-0.9, -0.9]; t.el = [-1.5, -1.5]; t.head = 0.35;
+                    break;
+                case 'chat':
+                    t.sh[1] = -0.9 + Math.sin(time * 3 + a.walkPhase) * 0.5; t.el[1] = -1.0;
+                    t.head = Math.sin(time * 2) * 0.1;
+                    break;
+                default:
+                    t.sh = [0.05 + breathe, 0.05 - breathe];
+            }
+            if (a.talk > 0 && !a.moving) t.head += Math.sin(time * 9) * 0.06;
+            return t;
+        }
+
+        function updateAgent(a, dt, time) {
+            const pos = a.group.position;
+            if (a.path.length) {
+                let step = WALK_SPEED * dt;
+                while (step > 0 && a.path.length) {
+                    const next = a.path[0], d = distance(pos, next);
+                    if (d <= step) { pos.x = next.x; pos.z = next.z; step -= d; a.path.shift(); }
+                    else {
+                        turnToward(a.group, Math.atan2(next.x - pos.x, next.z - pos.z), Math.min(1, dt * 10));
+                        pos.x += (next.x - pos.x) / d * step; pos.z += (next.z - pos.z) / d * step; step = 0;
+                    }
+                }
+                a.walkPhase += dt * WALK_SPEED * 3.4;
+                if (!a.path.length) { a.moving = false; a.pose = a.arrivePose; }
+            } else if (a.face !== undefined) {
+                turnToward(a.group, a.face, Math.min(1, dt * 8));
+            }
+            if (!a.moving) a.walkPhase += dt * 0.4;
+
+            const t = poseTargets(a, time);
+            const k = 1 - Math.exp(-dt * 14), r = a.rig;
+            for (let i = 0; i < 2; i++) {
+                r.thigh[i].rotation.x = lerp(r.thigh[i].rotation.x, t.th[i], k);
+                r.knee[i].rotation.x = lerp(r.knee[i].rotation.x, t.kn[i], k);
+                r.shoulder[i].rotation.x = lerp(r.shoulder[i].rotation.x, t.sh[i], k);
+                r.elbow[i].rotation.x = lerp(r.elbow[i].rotation.x, t.el[i], k);
+            }
+            r.torso.rotation.x = lerp(r.torso.rotation.x, t.torso, k);
+            r.head.rotation.x = lerp(r.head.rotation.x, t.head, k);
+            const bob = a.moving ? Math.abs(Math.sin(a.walkPhase)) * 0.05 : 0;
+            a.body.position.y = lerp(a.body.position.y, t.y + bob, 1 - Math.exp(-dt * 12));
+
+            const icon = POSE_ICON[a.moving ? 'walk' : a.pose] || '🙂';
+            if (icon !== a.icon) a.icon = icon;
+            if (a.talk > 0) a.talk -= dt;
+            drawLabel(a);
+        }
+
+        // =====================================================================
+        //  STATE GAME, EKONOMI & WAKTU
+        // =====================================================================
+        const state = { money: 800, rep: 0, done: 0, day: 1, pc: 0, course: 0 };
+        const DAY_LEN = 120;       // detik simulasi per hari kerja
+        let dayTime = 0;
+        let isSimRunning = true;
+        let speed = 1;
+        let simTime = 0;
+        let timers = [];
+        const after = (seconds, fn) => timers.push({ at: simTime + seconds, fn });
+
+        function morale() {
+            return clamp(50 + FIXED_MORALE + placedItems.reduce((s, i) => s + (ITEMS[i.type].morale || 0), 0), 0, 100);
+        }
+        function productivity() {
+            const items = placedItems.reduce((s, i) => s + (ITEMS[i.type].prod || 0), 0);
+            return 1 + state.pc * UPGRADES.pc.prod + state.course * UPGRADES.course.prod + items + 0.04 * Math.max(0, agents.length - 4);
+        }
+        function statsChanged() {
+            $('stat-money').textContent = fmt(state.money);
+            $('stat-rep').textContent = state.rep;
+            $('stat-morale').textContent = Math.round(morale()) + '%';
+            $('stat-prod').textContent = Math.round(productivity() * 100) + '%';
+            $('stat-done').textContent = state.done;
+            refreshShop();
+        }
+        function updateClock() {
+            const mins = 8 * 60 + Math.floor(dayTime / DAY_LEN * 12 * 60);
+            const hh = String(Math.floor(mins / 60)).padStart(2, '0'), mm = String(mins % 60).padStart(2, '0');
+            const txt = `Hari ${state.day} · ${hh}:${mm}`;
+            if ($('stat-time').textContent !== txt) $('stat-time').textContent = txt;
+        }
+        function endDay() {
+            const wage = Math.min(state.money, agents.length * SALARY);
+            state.money -= wage;
+            toast(`Hari ${state.day} selesai · gaji tim -${fmt(wage)}`, wage < agents.length * SALARY ? 'bad' : '');
+            state.day++;
+            statsChanged(); saveGame();
+        }
+        function advanceTimers(dt) {
+            simTime += dt;
+            dayTime += dt;
+            if (dayTime >= DAY_LEN) { dayTime -= DAY_LEN; endDay(); }
+            const due = timers.filter(t => t.at <= simTime).sort((x, y) => x.at - y.at);
+            timers = timers.filter(t => t.at > simTime);
+            due.forEach(t => t.fn());
+        }
+        function setSpeed(s) {
+            speed = s;
+            isSimRunning = s > 0;
+            document.querySelectorAll('[data-speed]').forEach(b => b.classList.toggle('active', Number(b.dataset.speed) === s));
+        }
+
+        // Cahaya mengikuti jam kerja
+        const SKY_COLORS = [new THREE.Color(0xdcebf7), new THREE.Color(0xcfe8ff), new THREE.Color(0xe9d5c4)];
+        const SUN_COLORS = [new THREE.Color(0xffe2bd), new THREE.Color(0xffffff), new THREE.Color(0xffc99a)];
+        function updateDayLight() {
+            const p = dayTime / DAY_LEN;
+            const seg = p < 0.5 ? 0 : 1, f = p < 0.5 ? p * 2 : (p - 0.5) * 2;
+            const a = seg === 0 ? SKY_COLORS[0] : SKY_COLORS[1], b = seg === 0 ? SKY_COLORS[1] : SKY_COLORS[2];
+            scene.background.copy(a).lerp(b, f);
+            const sa = seg === 0 ? SUN_COLORS[0] : SUN_COLORS[1], sb = seg === 0 ? SUN_COLORS[1] : SUN_COLORS[2];
+            sun.color.copy(sa).lerp(sb, f);
+            sun.position.x = lerp(-14, 14, p);
+        }
+
+        // ---------- toast & teks melayang ----------
+        let toastTimer = 0;
+        function toast(msg, kind = '') {
+            const t = $('toast');
+            t.textContent = msg;
+            t.className = 'show ' + kind;
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => { t.className = ''; }, 2600);
+        }
+        function floatText(worldPos, text) {
+            const p = worldPos.clone().project(camera);
+            const n = el('div', 'float-text', text);
+            n.style.left = ((p.x * 0.5 + 0.5) * window.innerWidth) + 'px';
+            n.style.top = ((p.y * -0.5 + 0.5) * window.innerHeight) + 'px';
+            $('float-container').append(n);
+            setTimeout(() => n.remove(), 2000);
+        }
+
+        // ---------- bubble ucapan ----------
+        const speechContainer = $('speech-container');
+        const activeBubbles = {};
+        function showSpeechBubble(agentId, text) {
+            const a = agentById[agentId];
+            if (!a) return;
+            a.thought = text;
+            a.talk = 3;
+            let bubble = activeBubbles[agentId];
+            if (!bubble) {
+                bubble = el('div', 'speech-bubble');
+                speechContainer.append(bubble);
+                activeBubbles[agentId] = bubble;
+            }
+            bubble.replaceChildren(el('b', '', `${a.name}:`), ` ${text}`);
+            bubble.style.opacity = '1';
+            const version = bubble.version = (bubble.version || 0) + 1;
+            after(5, () => { if (bubble.version === version) bubble.style.opacity = '0'; });
+        }
+        function updateSpeechBubblePositions() {
+            for (const id in activeBubbles) {
+                const bubble = activeBubbles[id], a = agentById[id];
+                if (!a || bubble.style.opacity === '0') continue;
+                const pos = a.group.position.clone();
+                pos.y += 2.9;
+                pos.project(camera);
+                const half = bubble.offsetWidth / 2 + 4;
+                bubble.style.left = clamp((pos.x * 0.5 + 0.5) * window.innerWidth, half, window.innerWidth - half) + 'px';
+                bubble.style.top = ((pos.y * -0.5 + 0.5) * window.innerHeight) + 'px';
+            }
+        }
+
+        // ---------- UI tim & inspector ----------
+        function renderTeam() {
+            const list = $('team-list');
+            list.replaceChildren();
+            agents.forEach(a => {
+                const b = el('button', 'cursor-pointer bg-slate-50 p-2 rounded-xl border hover:bg-sky-50 transition flex items-center gap-2 text-left');
+                b.style.borderColor = hex(a.shirt);
+                const dot = el('span', 'w-2.5 h-2.5 rounded-full shrink-0');
+                dot.style.background = hex(a.shirt);
+                b.append(dot, el('span', 'text-slate-800 font-semibold truncate', `${a.name} (${a.role.split(' ')[0]})`));
+                b.addEventListener('click', () => inspectAgent(a.id));
+                list.append(b);
+            });
+            $('team-count').textContent = `${agents.length} agen`;
+        }
+        function inspectorRow(label, value, className = '') {
+            const row = el('p', 'break-words');
+            row.append(el('b', '', `${label}:`), ' ', el('span', className, value));
+            return row;
+        }
+        function renderInspector() {
+            const a = agentById[selectedAgentId];
+            if (!a) return;
+            $('ins-title').textContent = `👁️ ${a.name} · ${a.role}`;
+            $('ins-trait').textContent = a.trait;
+            $('inspector-content').replaceChildren(
+                inspectorRow('Status', a.status, 'text-sky-700 font-semibold'),
+                inspectorRow('Pikiran', a.thought),
+                inspectorRow('Gaji', `${fmt(SALARY)} / hari`)
+            );
+        }
+        function inspectAgent(id) {
+            if (!agentById[id]) return;
+            selectedAgentId = id;
+            renderInspector();
+            agents.forEach(drawLabel);
+        }
+        setInterval(renderInspector, 300);
+
+        function pickAgentAt(e) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointerNdc.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
+            raycaster.setFromCamera(pointerNdc, camera);
+            const hits = raycaster.intersectObjects(agents.map(a => a.body), true);
+            if (!hits.length) return;
+            let o = hits[0].object;
+            while (o && !(o.userData && o.userData.agentId)) o = o.parent;
+            if (o) inspectAgent(o.userData.agentId);
+        }
+
+        // ---------- rekrut ----------
+        function hireAgent() {
+            const def = HIRE_POOL[agents.length - 4];
+            if (!def) { toast('Tim sudah penuh', 'bad'); return; }
+            const free = desks.find(d => !d.occupant);
+            if (!free) { toast('Tidak ada meja kosong. Beli Meja Kerja dulu!', 'bad'); return; }
+            if (state.money < HIRE_COST) { toast('Uang tidak cukup', 'bad'); return; }
+            state.money -= HIRE_COST;
+            addHire(def, free, true);
+            toast(`${def.name} bergabung sebagai ${def.role}!`, 'good');
+            statsChanged(); renderShop(); saveGame();
+        }
+        function addHire(def, deskRec, walkIn) {
+            const a = createAgent(def, deskRec, walkIn ? { x: 0, z: 8.25 } : null);
+            if (walkIn) workAtDesk(a);
+            renderTeam();
+            return a;
+        }
+
+        // =====================================================================
+        //  PROYEK
+        // =====================================================================
+        const taskQueue = [];
+        let currentTask = null;
+        let artifactCount = 0;
 
         function dispatchTask() {
-            const input = document.getElementById('task-input');
+            const input = $('task-input');
             const prompt = input.value.trim();
             if (!prompt) return;
-
-            showSpeechBubble('pm', `Task received: "${prompt}". Let's start!`);
-
-            setTimeout(() => {
-                agentMeshes['researcher'].targetX = 0;
-                agentMeshes['researcher'].targetZ = -1;
-                agentMeshes['researcher'].isWorking = true;
-                agentMeshes['researcher'].status = 'Researching Specs';
-                showSpeechBubble('researcher', 'Extracting specifications and data requirements...');
-            }, 2000);
-
-            setTimeout(() => {
-                agentMeshes['developer'].targetX = agentData[2].deskX;
-                agentMeshes['developer'].targetZ = agentData[2].deskZ;
-                agentMeshes['developer'].isWorking = true;
-                agentMeshes['developer'].status = 'Writing Implementation';
-                showSpeechBubble('developer', 'Writing code at my desk...');
-            }, 5000);
-
-            setTimeout(() => {
-                agentMeshes['reviewer'].targetX = agentData[3].deskX;
-                agentMeshes['reviewer'].targetZ = agentData[3].deskZ;
-                agentMeshes['reviewer'].isWorking = true;
-                agentMeshes['reviewer'].status = 'Auditing Code';
-                showSpeechBubble('reviewer', 'Running security checks and code review.');
-
-                const list = document.getElementById('artifact-list');
-                if (list.querySelector('.text-slate-500')) list.innerHTML = '';
-
-                const item = document.createElement('div');
-                item.className = 'bg-slate-900/90 border border-cyan-500/30 rounded-xl p-3 shadow-xl';
-                item.innerHTML = `
-                    <div class="flex justify-between items-center mb-1.5">
-                        <span class="font-bold text-cyan-400">${prompt}</span>
-                        <span class="text-[10px] text-slate-400 font-mono">${new Date().toLocaleTimeString()}</span>
-                    </div>
-                    <pre class="bg-black/60 p-2.5 rounded-lg text-[10px] text-cyan-300 overflow-x-auto font-mono"><code>// AI Agent Office V1.5 Ultimate Artifact\nfunction runUltimateWorkflow() {\n    return { status: "COMPLETED", zeroClipping: true, personalities: true };\n}</code></pre>
-                `;
-                list.prepend(item);
-                document.getElementById('artifact-count').innerText = `${list.children.length} items`;
-            }, 8000);
-
+            taskQueue.push({ prompt });
             input.value = '';
+            drawBoard();
+            if (!currentTask) startNextTask();
+            else toast(`Masuk antrean (${taskQueue.length})`);
         }
 
+        function startNextTask() {
+            if (currentTask || !taskQueue.length) return;
+            const task = currentTask = taskQueue.shift();
+            const s = 1 / productivity();
+            task.start = simTime; task.dur = 14 * s;
+            drawBoard();
+            const [pm, rs, dv, rv] = ['pm', 'researcher', 'developer', 'reviewer'].map(id => agentById[id]);
+            [pm, rs, dv, rv].forEach(a => { a.busy = true; });
+
+            const wb = spots.find(sp => sp.taskOnly);
+            goTo(pm, wb.x, wb.z, { pose: 'write', face: wb.face, label: 'Menulis di papan proyek', spot: wb });
+            showSpeechBubble('pm', `Proyek baru: "${task.prompt}". Ayo mulai!`);
+
+            after(2.5 * s, () => {
+                const shelf = spots.find(sp => sp.pose === 'read' && !sp.takenBy) || spots.find(sp => sp.label === 'Diskusi di ruang rapat' && !sp.takenBy);
+                if (shelf) goTo(rs, shelf.x, shelf.z, { pose: shelf.pose, face: shelf.face, label: 'Riset spesifikasi', spot: shelf });
+                showSpeechBubble('researcher', 'Mengumpulkan spesifikasi dan kebutuhan data...');
+            });
+            after(5.5 * s, () => {
+                workAtDesk(dv); dv.status = 'Menulis implementasi';
+                showSpeechBubble('developer', 'Menulis kode di mejaku...');
+            });
+            after(8.5 * s, () => {
+                workAtDesk(rv); rv.status = 'Mengaudit kode';
+                showSpeechBubble('reviewer', 'Menjalankan review keamanan dan kualitas.');
+                addArtifact(task.prompt);
+            });
+            after(task.dur, () => finishTask(task));
+        }
+
+        function finishTask(task) {
+            const pay = Math.round((150 + Math.min(task.prompt.length, 80) * 2) * (0.8 + morale() / 250) * productivity() / 5) * 5;
+            state.money += pay; state.rep++; state.done++;
+            floatText(agentById.pm.group.position.clone().setY(3), `+${fmt(pay)}`);
+            toast(`Proyek selesai! +${fmt(pay)}`, 'good');
+            showSpeechBubble('pm', `Proyek selesai! Klien membayar ${fmt(pay)} 🎉`);
+            ['pm', 'researcher', 'developer', 'reviewer'].forEach(id => { const a = agentById[id]; a.busy = false; a.idleTimer = rand(1, 4); });
+            currentTask = null;
+            statsChanged(); drawBoard(); saveGame();
+            after(1.5, startNextTask);
+        }
+
+        function addArtifact(prompt) {
+            const list = $('artifact-list');
+            if (artifactCount === 0) list.replaceChildren();
+            const header = el('div', 'flex justify-between items-start gap-2 mb-1.5');
+            header.append(el('span', 'font-bold text-sky-700 min-w-0 break-words', prompt), el('span', 'text-[10px] text-slate-500 font-mono shrink-0', new Date().toLocaleTimeString()));
+            const code = el('pre', 'bg-slate-900 p-2.5 rounded-lg text-[10px] text-cyan-300 overflow-x-auto font-mono');
+            code.append(el('code', '', '// AI Agents Office Tycoon - hasil proyek\nfunction runProject() {\n    return { status: "COMPLETED", team: "AI Agents" };\n}'));
+            const item = el('div', 'bg-slate-50 border border-slate-200 rounded-xl p-3');
+            item.style.overflowWrap = 'anywhere';
+            item.append(header, code);
+            list.prepend(item);
+            artifactCount++;
+            $('artifact-count').textContent = `${artifactCount} items`;
+            refreshPanelToggle();
+        }
+        const emptyArtifactsHtml = $('artifact-list').innerHTML;
         function clearArtifacts() {
-            document.getElementById('artifact-list').innerHTML = '<div class="text-slate-500 text-center py-10">No artifacts generated yet.<br>Dispatch a task to watch the agents write code!</div>';
-            document.getElementById('artifact-count').innerText = '0 items';
+            $('artifact-list').innerHTML = emptyArtifactsHtml;
+            artifactCount = 0;
+            $('artifact-count').textContent = '0 items';
         }
 
-        let isSimRunning = true;
-        function toggleSimulation() {
-            isSimRunning = !isSimRunning;
-            const btn = document.getElementById('sim-btn');
-            btn.innerText = isSimRunning ? 'Pause Sim' : 'Resume Sim';
+        // progres proyek
+        function updateProjectBar() {
+            const bar = $('project-bar'), txt = $('project-status');
+            if (currentTask) {
+                const p = clamp((simTime - currentTask.start) / currentTask.dur, 0, 1);
+                bar.style.width = (p * 100).toFixed(0) + '%';
+                const msg = `Mengerjakan: ${currentTask.prompt}` + (taskQueue.length ? ` (+${taskQueue.length} antrean)` : '');
+                if (txt.textContent !== msg) txt.textContent = msg;
+            } else {
+                bar.style.width = '0%';
+                if (txt.textContent !== 'Tidak ada proyek aktif.') txt.textContent = 'Tidak ada proyek aktif.';
+            }
         }
 
+        // ---------- panel (HP) ----------
+        function togglePanel() {
+            document.body.classList.toggle('show-side');
+            refreshPanelToggle();
+        }
+        function refreshPanelToggle() {
+            $('panel-toggle').textContent = document.body.classList.contains('show-side') ? '👥 Tim' : '🛒 Toko';
+        }
+
+        // =====================================================================
+        //  ISI KANTOR (perabot tetap)
+        // =====================================================================
+        addRug(-8, 6.2, 6.6, 4.4, 0xf0b27a, 0xd68c45);
+        addRug(-7, -4.1, 6.6, 3.8, 0xdbeafe, 0x93c5fd);
+
+        addObject(buildConferenceTable(), -7, -4.15, { nav: { x: -7, z: -4.15, w: 5.6, d: 3.6 }, spots: [
+            { x: -2.7, z: -4.2, face: -Math.PI / 2, pose: 'chat', label: 'Diskusi di ruang rapat', weight: 2 },
+            { x: -11.25, z: -4.2, face: Math.PI / 2, pose: 'chat', label: 'Diskusi di ruang rapat', weight: 1 }
+        ] });
+        // titik di depan papan proyek (hanya untuk tugas PM)
+        spots.push({ x: -7, z: -7.7, face: Math.PI, pose: 'write', label: 'Menulis di papan proyek', taskOnly: true, takenBy: null });
+
+        addObject(buildKitchenCounter(), 7.5, -8.3, { nav: { x: 8.225, z: -8.3, w: 7.45, d: 1.2 }, spots: [
+            { x: 5.7, z: -7.1, face: Math.PI, pose: 'drink', label: 'Ngopi di dapur', weight: 3 },
+            { x: 8.2, z: -7.1, face: Math.PI, pose: 'idle', label: 'Mengambil camilan', weight: 1 }
+        ] });
+        addObject(buildCooler(), 3.2, -8.4, { nav: { x: 3.2, z: -8.4, w: 0.8, d: 0.8 }, spots: [{ x: 3.2, z: -7.3, face: Math.PI, pose: 'drink', label: 'Minum air', weight: 2 }] });
+
+        addObject(buildSofa(3.2, 0x3b82f6), -8, 4.3, { nav: { x: -8, z: 4.3, w: 3.2, d: 1.2 }, spots: [
+            { x: -8.8, z: 4.35, face: 0, pose: 'sit', label: 'Bersantai di sofa', weight: 3, approach: { x: -8.8, z: 5.45 } },
+            { x: -7.2, z: 4.35, face: 0, pose: 'sit', label: 'Bersantai di sofa', weight: 3, approach: { x: -7.2, z: 5.45 } }
+        ] });
+        addObject(buildCoffeeTable(), -8, 6.5, { nav: { x: -8, z: 6.5, w: 1.7, d: 0.9 } });
+
+        addObject(buildBookshelf(3.0), -11.6, 0.5, { rotY: Math.PI / 2, nav: { x: -11.6, z: 0.5, w: 0.8, d: 3.0 }, spots: [
+            { x: -10.7, z: 0.5, face: -Math.PI / 2, pose: 'read', label: 'Membaca di rak buku', weight: 2 }
+        ] });
+        const rack = addObject(buildServerRack(), 11.3, -4.4, { nav: { x: 11.3, z: -4.4, w: 1.0, d: 0.9 } });
+        addObject(buildPrinter(), 11, 0.5, { nav: { x: 11, z: 0.5, w: 1.4, d: 0.9 }, spots: [{ x: 11, z: 1.6, face: Math.PI, pose: 'read', label: 'Mengambil cetakan', weight: 1 }] });
+
+        [[-11.3, -8.3], [11.3, 8.2], [-11.3, 8.2], [1.6, -8.3], [-4.9, 8.2]].forEach(([x, z]) =>
+            addObject(buildPlant(1.15), x, z, { nav: { x, z, w: 0.7, d: 0.7 } }));
+        addObject(buildPlant(0.8), 2.7, 6.9, { nav: { x: 2.7, z: 6.9, w: 0.6, d: 0.6 } });
+
+        // Meja awal untuk 4 agen inti (menghadap dinding belakang)
+        const START_DESKS = [[-3, -1.2], [3, -1.2], [-3, 3.2], [3, 3.2]];
+        const startDeskRecs = START_DESKS.map(([x, z]) => {
+            const g = buildDesk(...[['#22d3ee', 0x06b6d4], ['#4ade80', 0x10b981], ['#fbbf24', 0xf59e0b], ['#f87171', 0xef4444]][START_DESKS.findIndex(d => d[0] === x && d[1] === z)]);
+            addObject(g, x, z, { nav: { x, z, w: 3.2, d: 1.8 }, occ: { x, z: z + 0.7, w: 3.2, d: 3.2 } });
+            const rec = { x, z, group: g, occupant: null, seat: { x, z: z + 1.45 } };
+            desks.push(rec);
+            return rec;
+        });
+        rebuildGrid();
+        CORE_TEAM.forEach((def, i) => createAgent(def, startDeskRecs[i]));
+
+        // =====================================================================
+        //  SIMPAN / MUAT
+        // =====================================================================
+        const SAVE_KEY = 'aiAgentsOfficeTycoon.v1';
+        function saveGame() {
+            try {
+                localStorage.setItem(SAVE_KEY, JSON.stringify({
+                    money: state.money, rep: state.rep, done: state.done, day: state.day, pc: state.pc, course: state.course,
+                    hires: agents.length - 4,
+                    items: placedItems.map(i => ({ t: i.type, x: i.x, z: i.z }))
+                }));
+            } catch (e) { /* penyimpanan tidak tersedia */ }
+        }
+        function loadGame() {
+            let data;
+            try { data = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch (e) { return; }
+            if (!data || typeof data !== 'object') return;
+            const num = (v, d) => Number.isFinite(v) ? v : d;
+            state.money = clamp(num(data.money, state.money), 0, 1e9);
+            state.rep = clamp(num(data.rep, 0), 0, 1e6);
+            state.done = clamp(num(data.done, 0), 0, 1e6);
+            state.day = clamp(num(data.day, 1), 1, 1e6);
+            state.pc = data.pc ? 1 : 0;
+            state.course = data.course ? 1 : 0;
+            (Array.isArray(data.items) ? data.items : []).slice(0, 60).forEach(i => {
+                if (!i || typeof i.t !== 'string' || !Object.hasOwn(ITEMS, i.t) || !Number.isFinite(i.x) || !Number.isFinite(i.z)) return;
+                const x = Math.round(i.x * 2) / 2, z = Math.round(i.z * 2) / 2;
+                if (!placementError(i.t, x, z)) placeItem(i.t, x, z);
+            });
+            const hires = clamp(Math.floor(num(data.hires, 0)), 0, HIRE_POOL.length);
+            for (let k = 0; k < hires; k++) {
+                const free = desks.find(d => !d.occupant);
+                if (!free) break;
+                addHire(HIRE_POOL[agents.length - 4], free, false);
+            }
+            if (state.pc) desks.forEach(d => setDeskLevel(d.group, 1));
+        }
+        loadGame();
+
+        // =====================================================================
+        //  INISIALISASI UI
+        // =====================================================================
+        renderTeam();
+        renderShop();
+        setTab('shop');
+        inspectAgent('pm');
+        drawBoard();
+        statsChanged();
+        updateClock();
+        updateDayLight();
+
+        // =====================================================================
+        //  LOOP
+        // =====================================================================
         const clock = new THREE.Clock();
         function animate() {
             requestAnimationFrame(animate);
-
-            const time = clock.getElapsedTime();
+            const real = Math.min(clock.getDelta(), 0.25);
+            const dt = real * speed;
+            const time = clock.elapsedTime;
 
             if (isSimRunning) {
-                for (const id in agentMeshes) {
-                    const agent = agentMeshes[id];
-                    
-                    const dx = agent.targetX - agent.group.position.x;
-                    const dz = agent.targetZ - agent.group.position.z;
-                    const dist = Math.sqrt(dx * dx + dz * dz);
-
-                    if (dist > 0.05) {
-                        agent.group.position.x += dx * 0.05;
-                        agent.group.position.z += dz * 0.05;
-
-                        const targetAngle = Math.atan2(dx, dz);
-                        agent.group.rotation.y = THREE.MathUtils.lerp(agent.group.rotation.y, targetAngle, 0.1);
-
-                        agent.group.position.y = Math.abs(Math.sin(time * 12)) * 0.12;
-                        agent.body.rotation.z = Math.sin(time * 12) * 0.08;
-                        agent.head.position.y = 1.3 + Math.sin(time * 24) * 0.03;
-                    } else {
-                        if (agent.isWorking) {
-                            agent.group.position.y = 0;
-                            agent.body.rotation.x = 0.15;
-                            agent.body.rotation.z = 0;
-                            agent.head.position.y = 1.3 + Math.sin(time * 20) * 0.02;
-                        } else {
-                            agent.group.position.y = Math.sin(time * 3 + id.charCodeAt(0)) * 0.03;
-                            agent.body.rotation.x = 0;
-                            agent.body.rotation.z = 0;
-                            agent.head.position.y = 1.3;
-                        }
+                advanceTimers(dt);
+                agents.forEach(a => {
+                    updateAgent(a, dt, time);
+                    if (!a.busy && !a.moving && isSimRunning) {
+                        a.idleTimer -= dt;
+                        if (a.idleTimer <= 0) { a.idleTimer = rand(8, 18); chooseActivity(a); }
                     }
-                }
+                });
+                updateClock();
+                updateDayLight();
+                updateProjectBar();
+                rack.group.userData.leds.forEach((led, i) => { led.material.color.setHex(Math.sin(time * 4 + i * 1.7) > -0.2 ? 0x22c55e : (i % 5 === 0 ? 0xf59e0b : 0x14532d)); });
             }
+            desks.forEach(d => {
+                const occ = d.occupant && agentById[d.occupant];
+                const on = occ && !occ.moving && occ.pose === 'type';
+                d.group.userData.screenMat.color.setScalar(on ? 1 : 0.55);
+            });
 
             controls.update();
             updateSpeechBubblePositions();
@@ -464,6 +1723,7 @@
 
         window.addEventListener('resize', () => {
             camera.aspect = window.innerWidth / window.innerHeight;
+            camera.fov = fovFor();
             camera.updateProjectionMatrix();
             renderer.setSize(window.innerWidth, window.innerHeight);
         });

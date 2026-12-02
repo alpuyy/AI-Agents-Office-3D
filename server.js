@@ -1,9 +1,22 @@
 const http = require('http');
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const { WebSocketServer, WebSocket } = require('ws');
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
+const HOST = process.env.HOST || '127.0.0.1'; // hanya komputer ini; ubah dengan sadar bila perlu diakses perangkat lain
+
+// Hanya file ini yang boleh diakses lewat HTTP
+const STATIC_FILES = {
+    '/': { file: 'index.html', type: 'text/html; charset=utf-8' },
+    '/index.html': { file: 'index.html', type: 'text/html; charset=utf-8' }
+};
+
+// Hanya endpoint Ollama ini yang diteruskan
+const OLLAMA_ALLOWED = new Set(['GET /api/tags', 'POST /api/generate', 'POST /api/chat']);
+
+const MAX_PROMPT_LENGTH = 500;
+const MAX_ARTIFACTS = 50;
 
 // Multi-Agent State & Simulation Engine
 const agents = [
@@ -14,32 +27,14 @@ const agents = [
 ];
 
 let projectArtifacts = [];
-let sockets = [];
 
-// Broadcast helper for Native WebSockets
+function send(ws, data) {
+    if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(data));
+}
+
+// Broadcast ke semua klien WebSocket
 function broadcast(data) {
-    const msg = JSON.stringify(data);
-    sockets.forEach(ws => {
-        try {
-            // WebSocket frame encoding for text message
-            const payload = Buffer.from(msg);
-            const length = payload.length;
-            let frame;
-            if (length < 126) {
-                frame = Buffer.alloc(2 + length);
-                frame[0] = 0x81; // text frame
-                frame[1] = length;
-                payload.copy(frame, 2);
-            } else {
-                frame = Buffer.alloc(4 + length);
-                frame[0] = 0x81;
-                frame[1] = 126;
-                frame.writeUInt16BE(length, 2);
-                payload.copy(frame, 4);
-            }
-            ws.write(frame);
-        } catch (e) {}
-    });
+    wss.clients.forEach(ws => send(ws, data));
 }
 
 // Autonomous Agent Behavior Loop
@@ -67,134 +62,147 @@ setInterval(() => {
     });
 }, 4000);
 
+// Tolak permintaan dari situs lain (dan DNS rebinding saat hanya melayani localhost)
+function isAllowed(req) {
+    const host = (req.headers.host || '').toLowerCase();
+    const loopbackOnly = ['127.0.0.1', 'localhost', '::1'].includes(HOST);
+    if (loopbackOnly && !/^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(host)) return false;
+    const origin = req.headers.origin;
+    if (!origin) return true;
+    try {
+        return new URL(origin).host === host;
+    } catch {
+        return false;
+    }
+}
+
+function reply(res, status, body, type = 'text/plain; charset=utf-8') {
+    res.writeHead(status, { 'Content-Type': type, 'X-Content-Type-Options': 'nosniff' });
+    res.end(body);
+}
+
+function proxyOllama(req, res, ollamaPath) {
+    if (!OLLAMA_ALLOWED.has(`${req.method} ${ollamaPath}`)) {
+        reply(res, 403, 'Forbidden');
+        return;
+    }
+    const ollamaReq = http.request({
+        hostname: '127.0.0.1',
+        port: 11434,
+        path: ollamaPath,
+        method: req.method,
+        headers: { 'Content-Type': 'application/json' }
+    }, (ollamaRes) => {
+        res.writeHead(ollamaRes.statusCode, { 'Content-Type': 'application/json' });
+        ollamaRes.on('error', () => res.destroy());
+        ollamaRes.pipe(res);
+    });
+    ollamaReq.on('error', () => {
+        if (res.headersSent) {
+            res.destroy();
+        } else if (ollamaPath === '/api/tags') {
+            reply(res, 200, JSON.stringify({ models: [{ name: 'simulated-offline-model' }] }), 'application/json');
+        } else {
+            reply(res, 502, JSON.stringify({ error: 'Ollama tidak dapat dihubungi' }), 'application/json');
+        }
+    });
+    res.on('close', () => ollamaReq.destroy());
+    req.pipe(ollamaReq);
+}
+
 const server = http.createServer((req, res) => {
-    let filePath = req.url === '/' ? '/index.html' : req.url;
-    
-    // Handle Ollama Proxy
-    if (filePath.startsWith('/api/ollama/')) {
-        const ollamaPath = filePath.replace('/api/ollama', '');
-        const ollamaReq = http.request({
-            hostname: 'localhost',
-            port: 11434,
-            path: ollamaPath,
-            method: req.method,
-            headers: { 'Content-Type': 'application/json' }
-        }, (ollamaRes) => {
-            res.writeHead(ollamaRes.statusCode, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
-            ollamaRes.pipe(res);
-        });
-        ollamaReq.on('error', () => {
-            res.writeHead(200, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ models: [{ name: 'simulated-offline-model' }] }));
-        });
-        req.pipe(ollamaReq);
+    if (!isAllowed(req)) {
+        reply(res, 403, 'Forbidden');
         return;
     }
 
-    const fullPath = path.join(__dirname, filePath);
-    fs.readFile(fullPath, (err, data) => {
+    const pathname = req.url.split('?')[0];
+
+    // Handle Ollama Proxy
+    if (pathname.startsWith('/api/ollama/')) {
+        proxyOllama(req, res, pathname.slice('/api/ollama'.length));
+        return;
+    }
+
+    if (!Object.hasOwn(STATIC_FILES, pathname)) {
+        reply(res, 404, 'Not Found');
+        return;
+    }
+
+    const { file, type } = STATIC_FILES[pathname];
+    fs.readFile(path.join(__dirname, file), (err, data) => {
         if (err) {
-            res.writeHead(404);
-            res.end('Not Found');
+            reply(res, 404, 'Not Found');
             return;
         }
-        let ext = path.extname(fullPath);
-        let contentType = 'text/html';
-        if (ext === '.js') contentType = 'text/javascript';
-        if (ext === '.css') contentType = 'text/css';
-        
-        res.writeHead(200, { 'Content-Type': contentType });
-        res.end(data);
+        reply(res, 200, data, type);
     });
 });
 
-// Native WebSocket Upgrade Handshake
-server.on('upgrade', (req, socket, head) => {
-    const key = req.headers['sec-websocket-key'];
-    const digest = crypto
-        .createHash('sha1')
-        .update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11')
-        .digest('base64');
+// WebSocket (library ws menangani handshake, framing, dan fragmentasi)
+const wss = new WebSocketServer({
+    server,
+    maxPayload: 16 * 1024,
+    verifyClient: ({ req }) => isAllowed(req)
+});
 
-    const headers = [
-        'HTTP/1.1 101 Switching Protocols',
-        'Upgrade: websocket',
-        'Connection: Upgrade',
-        `Sec-WebSocket-Accept: ${digest}`,
-        '\r\n'
-    ];
-    socket.write(headers.join('\r\n'));
-    sockets.push(socket);
+function runTask(prompt) {
+    broadcast({ type: 'AGENT_SPEAK', agentId: 'pm', text: `New Project: "${prompt}". Let's build it!` });
 
-    // Send initial state
-    const initMsg = JSON.stringify({ type: 'INIT_STATE', agents, artifacts: projectArtifacts });
-    const payload = Buffer.from(initMsg);
-    const frame = Buffer.alloc(2 + payload.length);
-    frame[0] = 0x81;
-    frame[1] = payload.length;
-    payload.copy(frame, 2);
-    socket.write(frame);
+    setTimeout(() => {
+        broadcast({ type: 'AGENT_STATE', agentId: 'researcher', state: 'WORKING' });
+        broadcast({ type: 'AGENT_SPEAK', agentId: 'researcher', text: 'Researched optimal tech stack & architecture.' });
+    }, 2000);
 
-    socket.on('data', (buffer) => {
+    setTimeout(() => {
+        broadcast({ type: 'AGENT_STATE', agentId: 'developer', state: 'WORKING' });
+        broadcast({ type: 'AGENT_SPEAK', agentId: 'developer', text: 'Implementation coded and staged successfully.' });
+    }, 4500);
+
+    setTimeout(() => {
+        broadcast({ type: 'AGENT_STATE', agentId: 'reviewer', state: 'WORKING' });
+        broadcast({ type: 'AGENT_SPEAK', agentId: 'reviewer', text: 'Code review and security audit passed.' });
+
+        // Baris baru pada prompt tidak boleh keluar dari komentar kode
+        const oneLine = prompt.replace(/[\r\n\u2028\u2029]+/g, ' ');
+        const artifact = {
+            id: Date.now(),
+            title: prompt,
+            timestamp: new Date().toLocaleTimeString(),
+            content: `// AI Agent Office V1.2 Artifact\n// Project: ${oneLine}\n\nfunction runProject() {\n    console.log("Multi-agent workflow executed successfully.");\n    return true;\n}`
+        };
+        projectArtifacts.push(artifact);
+        if (projectArtifacts.length > MAX_ARTIFACTS) projectArtifacts.shift();
+        broadcast({ type: 'TASK_ARTIFACT', artifact });
+    }, 7000);
+}
+
+wss.on('connection', (ws) => {
+    // Tanpa handler ini, koneksi yang terputus paksa bisa mematikan server
+    ws.on('error', (err) => console.warn('WebSocket error:', err.message));
+
+    send(ws, { type: 'INIT_STATE', agents, artifacts: projectArtifacts });
+
+    ws.on('message', (raw) => {
+        let message;
         try {
-            // Simple WebSocket frame parser for client messages
-            const opcode = buffer[0] & 0x0f;
-            if (opcode === 0x8) { socket.end(); return; } // close
-            const masked = (buffer[1] & 0x80) !== 0;
-            let payloadLen = buffer[1] & 0x7f;
-            let maskOffset = 2;
-            if (payloadLen === 126) { maskOffset = 4; }
-            else if (payloadLen === 127) { maskOffset = 10; }
-
-            let dataOffset = maskOffset + (masked ? 4 : 0);
-            let masks = masked ? buffer.subarray(maskOffset, dataOffset) : null;
-            let encoded = buffer.subarray(dataOffset, dataOffset + payloadLen);
-            let decoded = Buffer.alloc(encoded.length);
-            if (masked) {
-                for (let i = 0; i < encoded.length; i++) {
-                    decoded[i] = encoded[i] ^ masks[i % 4];
-                }
-            } else {
-                decoded = encoded;
-            }
-
-            const message = JSON.parse(decoded.toString());
-            if (message.type === 'NEW_TASK') {
-                const prompt = message.prompt;
-                broadcast({ type: 'AGENT_SPEAK', agentId: 'pm', text: `New Project: "${prompt}". Let's build it!` });
-
-                setTimeout(() => {
-                    broadcast({ type: 'AGENT_STATE', agentId: 'researcher', state: 'WORKING' });
-                    broadcast({ type: 'AGENT_SPEAK', agentId: 'researcher', text: 'Researched optimal tech stack & architecture.' });
-                }, 2000);
-
-                setTimeout(() => {
-                    broadcast({ type: 'AGENT_STATE', agentId: 'developer', state: 'WORKING' });
-                    broadcast({ type: 'AGENT_SPEAK', agentId: 'developer', text: 'Implementation coded and staged successfully.' });
-                }, 4500);
-
-                setTimeout(() => {
-                    broadcast({ type: 'AGENT_STATE', agentId: 'reviewer', state: 'WORKING' });
-                    broadcast({ type: 'AGENT_SPEAK', agentId: 'reviewer', text: 'Code review and security audit passed.' });
-
-                    const artifact = {
-                        id: Date.now(),
-                        title: prompt,
-                        timestamp: new Date().toLocaleTimeString(),
-                        content: `// AI Agent Office V1.2 Artifact\n// Project: ${prompt}\n\nfunction runProject() {\n    console.log("Multi-agent workflow executed successfully.");\n    return true;\n}`
-                    };
-                    projectArtifacts.push(artifact);
-                    broadcast({ type: 'TASK_ARTIFACT', artifact });
-                }, 7000);
-            }
-        } catch (e) {}
-    });
-
-    socket.on('end', () => {
-        sockets = sockets.filter(s => s !== socket);
+            message = JSON.parse(raw.toString());
+        } catch {
+            return;
+        }
+        if (message?.type !== 'NEW_TASK' || typeof message.prompt !== 'string') return;
+        const prompt = message.prompt.trim().slice(0, MAX_PROMPT_LENGTH);
+        if (prompt) runTask(prompt);
     });
 });
 
-server.listen(PORT, () => {
+function onServerError(err) {
+    console.error('Server gagal berjalan:', err.message);
+    process.exit(1);
+}
+server.on('error', onServerError);
+wss.on('error', () => {}); // error yang sama sudah ditangani oleh server
+
+server.listen(PORT, HOST, () => {
     console.log(`🚀 3D AI Agent Office (Native Server) running at http://localhost:${PORT}`);
 });

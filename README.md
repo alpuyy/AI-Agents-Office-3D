@@ -1,76 +1,41 @@
-# AI-Agents-Office-3D
+# AI-Agents-Office-3D — Tycoon
 
-An interactive 3D multi-agent workspace and office simulation (**V1.5 Ultimate Studio**) built with Three.js, Tailwind CSS, and a lightweight native Node.js HTTP/WebSocket server.
+Kantor 3D berisi tim agen AI yang kamu kelola seperti game tycoon, dibangun dengan Three.js, Tailwind CSS, dan server Node.js ringan.
 
-## Overview
+## Fitur
 
-`AI-Agents-Office-3D` visualizes four autonomous AI agents collaborating inside a neon-lit 3D studio office with zero-clipping workstations, live speech bubbles, an agent inspector, task dispatching, and staged artifact output.
+- **Kantor berperabot**: lantai kayu, jendela, papan proyek (kanban) yang ikut berubah, ruang rapat, dapur, lounge, rak buku, printer, server rack, tanaman. Cahaya mengikuti jam kerja.
+- **Karakter humanoid** dengan rambut, aksesori, dan animasi jalan, duduk, mengetik, menulis di papan, minum kopi, membaca, dan main arkade.
+- **Ekonomi tycoon**: uang, reputasi, semangat tim, produktivitas, gaji harian, siklus hari.
+- **Toko**: beli meja kerja, tanaman, rak buku, stasiun kopi, dispenser, sofa, mesin arkade. Pilih barang, lalu klik lantai untuk menaruh (klik kanan / Esc untuk batal). Penempatan yang menutup jalan akan ditolak.
+- **Rekrut karyawan** (butuh meja kosong) dan **upgrade** komputer serta pelatihan tim.
+- **Proyek**: beri tugas, tim bergerak sesuai perannya (Aura PM, Nova Researcher, Devon Developer, Kael Reviewer), klien membayar saat selesai.
+- **Pathfinding A\*** di grid sehingga agen berjalan memutari perabot.
+- **Simpan otomatis** ke localStorage. Tampilan responsif untuk HP.
 
-## Key Features
+## Menjalankan
 
-- **3D Studio Environment (`index.html`)**:
-  - Built with Three.js (`r128`) and `OrbitControls` (damped camera orbit, zoom bounds `4`–`30`, and polar angle clamping).
-  - Four wooden workstations with dual monitors and non-clipping chairs, a central conference table, a whiteboard, shadow-casting directional lighting, and cyan/violet neon point lights.
-- **4 Distinct Agent Personalities**:
-  - **Aura (`pm`)** — *Project Manager*: Leads strategy and meetings near the whiteboard.
-  - **Nova (`researcher`)** — *AI Researcher*: Analytical & curious; gathers specifications and data requirements.
-  - **Devon (`developer`)** — *Full-Stack Dev*: Focused coder attached to their workstation.
-  - **Kael (`reviewer`)** — *Quality & Security*: Audits code quality and security checks.
-- **Interactive HUD & Controls**:
-  - **Team Personalities & Inspector**: Click any agent card to inspect their role trait, current status, and live `(X, Z)` coordinates.
-  - **Task Dispatcher**: Broadcast a new project prompt from the UI to trigger sequential agent movement, 3D-projected speech bubbles, and generated artifact cards in the **Staged Code & Artifacts** panel.
-  - **Simulation Toggle**: Pause or resume autonomous agent movement and animations anytime via **Pause Sim / Resume Sim**.
-- **Native Node.js Server & Ollama Proxy (`server.js`)**:
-  - Serves static files on `http://localhost:3000` using Node.js built-in modules (`http`, `crypto`, `fs`, `path`) with no external runtime dependencies required.
-  - Implements a native RFC 6455 WebSocket upgrade/frame handler supporting `INIT_STATE`, `NEW_TASK`, `AGENT_MOVE`, `AGENT_STATE`, `AGENT_SPEAK`, and `TASK_ARTIFACT` events.
-  - Proxies `/api/ollama/*` requests to a local Ollama instance (`http://localhost:11434`), falling back to a simulated offline model response if Ollama is unavailable.
+```bash
+npm install
+npm start
+```
 
-## Project Structure
+Buka http://localhost:3000
+
+## Struktur
 
 ```text
 .
-├── index.html          # 3D Three.js frontend, agent animations, and glassmorphism HUD (V1.5 Ultimate)
-├── server.js           # Native Node.js HTTP server, WebSocket handler, and /api/ollama/ proxy
-├── package.json        # Package metadata and npm start script
-├── export_bundle.sh    # Helper script to package the project into a .tar.gz archive
-└── README.md           # Project documentation
+├── index.html        # Game tycoon 3D (Three.js, HUD, toko, agen)
+├── server.js         # Server HTTP + WebSocket (library ws) + proxy Ollama
+├── package.json
+├── export_bundle.sh  # Skrip pengemasan .tar.gz
+└── README.md
 ```
 
-## Getting Started
+## Server
 
-### Prerequisites
-
-- [Node.js](https://nodejs.org/) installed on your machine.
-- *(Optional)* [Ollama](https://ollama.com/) running on `http://localhost:11434` if you use the `/api/ollama/` proxy endpoint.
-
-### Run Locally
-
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/alpuyy/AI-Agents-Office-3D.git
-   cd AI-Agents-Office-3D
-   ```
-
-2. *(Optional)* Install `package.json` dependencies:
-   ```bash
-   npm install
-   ```
-   > Note: `server.js` relies only on Node.js built-in modules, so `npm start` works even without installing external packages.
-
-3. Start the server:
-   ```bash
-   npm start
-   ```
-   Or directly:
-   ```bash
-   node server.js
-   ```
-
-4. Open your browser at:
-   ```text
-   http://localhost:3000
-   ```
-
-## License
-
-MIT
+- Hanya melayani `index.html`, mendengarkan `127.0.0.1`, dan menolak permintaan dari host/origin lain.
+  Untuk akses dari perangkat lain: `HOST=0.0.0.0 npm start` (kurang aman, hanya di jaringan tepercaya).
+- Proxy `/api/ollama/*` hanya meneruskan `GET /api/tags`, `POST /api/generate`, dan `POST /api/chat`.
+- Halaman belum terhubung ke WebSocket/Ollama; agen masih berupa simulasi di browser.
