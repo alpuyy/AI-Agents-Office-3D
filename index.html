@@ -86,7 +86,7 @@
     </div>
 
     <!-- Panel kiri: tim & proyek -->
-    <div id="task-panel" class="absolute bottom-4 left-4 w-80 panel p-4 rounded-2xl z-10 flex flex-col space-y-3 text-slate-800">
+    <div id="task-panel" class="absolute bottom-4 left-4 w-80 panel p-4 rounded-2xl z-10 flex flex-col space-y-3 text-slate-800 overflow-y-auto custom-scrollbar" style="max-height: calc(100vh - 100px)">
         <div>
             <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-2 flex items-center justify-between">
                 <span>👥 Tim Kantor</span>
@@ -99,6 +99,19 @@
             <h3 id="ins-title" class="text-xs font-bold text-sky-700 mb-1"></h3>
             <p id="ins-trait" class="text-[10px] text-slate-500 mb-2 italic"></p>
             <div id="inspector-content" class="space-y-1 text-xs text-slate-700"></div>
+            <form id="name-form" class="flex gap-2 mt-2" onsubmit="renameSelected(event)">
+                <input id="name-input" maxlength="16" autocomplete="off" placeholder="Ganti nama agen (maks 16)" class="flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-sky-500">
+                <button type="submit" class="speed-btn" title="Simpan nama">✏️ Simpan</button>
+            </form>
+        </div>
+
+        <div id="ai-box" class="p-3 rounded-xl border border-slate-200 bg-slate-50">
+            <div class="flex items-center justify-between mb-1.5">
+                <h2 class="text-xs font-bold text-slate-500 uppercase tracking-wider">🧠 Otak AI (Ollama)</h2>
+                <button onclick="refreshOllama(true)" class="speed-btn" title="Cek ulang Ollama">🔄</button>
+            </div>
+            <select id="model-select" onchange="chooseModel(this.value)" class="w-full bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs focus:outline-none focus:border-sky-500"></select>
+            <p id="ai-status" class="text-[11px] mt-1.5 text-slate-500 break-words"></p>
         </div>
 
         <div>
@@ -1106,7 +1119,11 @@
             roundRect(g, 2, 2, c.width - 4, c.height - 4, 22); g.fill();
             g.lineWidth = 3; g.strokeStyle = hex(a.shirt); g.stroke();
             g.fillStyle = hex(a.shirt); g.beginPath(); g.arc(28, 32, 11, 0, 7); g.fill();
-            g.fillStyle = '#0f172a'; g.font = 'bold 26px sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
+            g.fillStyle = '#0f172a'; g.textBaseline = 'middle'; g.textAlign = 'left';
+            // Nama panjang diperkecil agar muat di label
+            g.font = 'bold 26px sans-serif';
+            const fit = Math.min(1, 196 / Math.max(1, g.measureText(a.name).width));
+            g.font = `bold ${Math.round(26 * fit)}px sans-serif`;
             g.fillText(a.name, 48, 34);
             g.font = '26px sans-serif'; g.textAlign = 'right';
             g.fillText(a.icon, c.width - 14, 34);
@@ -1422,7 +1439,7 @@
                 b.style.borderColor = hex(a.shirt);
                 const dot = el('span', 'w-2.5 h-2.5 rounded-full shrink-0');
                 dot.style.background = hex(a.shirt);
-                b.append(dot, el('span', 'text-slate-800 font-semibold truncate', `${a.name} (${a.role.split(' ')[0]})`));
+                b.append(dot, el('span', 'text-slate-800 font-semibold truncate', `${a.name} · ${a.role.split(' ')[0]}`));
                 b.addEventListener('click', () => inspectAgent(a.id));
                 list.append(b);
             });
@@ -1447,6 +1464,7 @@
         function inspectAgent(id) {
             if (!agentById[id]) return;
             selectedAgentId = id;
+            $('name-input').value = agentById[id].name;
             renderInspector();
             agents.forEach(drawLabel);
         }
@@ -1489,6 +1507,279 @@
         let currentTask = null;
         let artifactCount = 0;
 
+        // ---------- nama agen yang bisa diubah ----------
+        // Buang karakter kontrol dan pemisah baris; maksimal 16 karakter
+        function sanitizeName(raw) {
+            const clean = Array.from(String(raw == null ? '' : raw))
+                .map(ch => { const c = ch.codePointAt(0); return (c < 32 || c === 127 || c === 0x2028 || c === 0x2029) ? ' ' : ch; })
+                .join('').replace(/\s+/g, ' ').trim();
+            return Array.from(clean).slice(0, 16).join('');
+        }
+        function renameAgent(id, raw) {
+            const a = agentById[id], name = sanitizeName(raw);
+            if (!a || !name) return false;
+            a.name = name;
+            drawLabel(a);
+            renderTeam();
+            renderInspector();
+            saveGame();
+            return true;
+        }
+        function renameSelected(e) {
+            if (e) e.preventDefault();
+            const input = $('name-input'), a = agentById[selectedAgentId];
+            if (renameAgent(selectedAgentId, input.value)) {
+                input.value = a.name;
+                toast(`Nama agen diubah menjadi ${a.name}`, 'good');
+            } else {
+                input.value = a.name;
+                toast('Nama tidak boleh kosong', 'bad');
+            }
+        }
+
+        // ---------- Ollama ----------
+        const OLLAMA = { online: false, models: [], model: '', error: '', sig: '' };
+        const IDLE_MS = 180000;          // batas diam tanpa token (model besar butuh waktu memuat)
+        const MODEL_KEY = 'aiAgentsOfficeTycoon.model';
+        const SIM_CHOICE = '__sim__';
+        const readSavedModel = () => { try { return localStorage.getItem(MODEL_KEY) || ''; } catch (e) { return ''; } };
+        const writeSavedModel = m => { try { localStorage.setItem(MODEL_KEY, m); } catch (e) { /* abaikan */ } };
+
+        async function refreshOllama(announce) {
+            try {
+                const res = await fetch('/api/ollama/api/tags', { cache: 'no-store' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'HTTP ' + res.status);
+                OLLAMA.online = !data.offline;
+                OLLAMA.models = OLLAMA.online && Array.isArray(data.models) ? data.models.map(m => m && m.name).filter(n => typeof n === 'string' && n) : [];
+                OLLAMA.error = '';
+            } catch (e) {
+                OLLAMA.online = false; OLLAMA.models = []; OLLAMA.error = e.message;
+            }
+            const saved = readSavedModel();
+            let model = OLLAMA.models.includes(OLLAMA.model) ? OLLAMA.model : (saved && OLLAMA.models.includes(saved) ? saved : (OLLAMA.models[0] || ''));
+            if (saved === SIM_CHOICE) model = '';
+            OLLAMA.model = model;
+            renderOllama();
+            if (announce) toast(OLLAMA.online ? (OLLAMA.models.length ? `Ollama terhubung (${OLLAMA.models.length} model)` : 'Ollama aktif, tapi belum ada model') : 'Ollama tidak terdeteksi', OLLAMA.online && OLLAMA.models.length ? 'good' : 'bad');
+        }
+        function renderOllama(force) {
+            const sig = JSON.stringify([OLLAMA.online, OLLAMA.models, OLLAMA.model, OLLAMA.error]);
+            if (!force && sig === OLLAMA.sig) return;
+            OLLAMA.sig = sig;
+            const sel = $('model-select');
+            sel.replaceChildren();
+            const sim = el('option', '', 'Simulasi (tanpa AI)');
+            sim.value = '';
+            sel.append(sim);
+            OLLAMA.models.forEach(m => { const o = el('option', '', m); o.value = m; sel.append(o); });
+            sel.value = OLLAMA.model;
+            const st = $('ai-status');
+            let msg, cls = 'text-slate-500';
+            if (!OLLAMA.online) { msg = 'Ollama tidak terdeteksi. Jalankan "ollama serve", lalu tekan 🔄. Sementara memakai simulasi.'; cls = 'text-amber-600'; }
+            else if (!OLLAMA.models.length) { msg = 'Ollama aktif, tapi belum ada model. Jalankan: ollama pull llama3.2'; cls = 'text-amber-600'; }
+            else if (OLLAMA.model) { msg = `● Terhubung. Proyek dikerjakan oleh ${OLLAMA.model}.`; cls = 'text-emerald-600'; }
+            else { msg = 'Mode simulasi dipilih. Pilih model untuk memakai AI sungguhan.'; }
+            if (OLLAMA.error && !OLLAMA.online) msg += ` (${OLLAMA.error})`;
+            st.textContent = msg;
+            st.className = 'text-[11px] mt-1.5 break-words ' + cls;
+        }
+        function chooseModel(value) {
+            OLLAMA.model = value;
+            writeSavedModel(value || SIM_CHOICE);
+            renderOllama(true);
+        }
+        function ollamaFailed(err) {
+            const st = $('ai-status');
+            st.textContent = `⚠️ Ollama gagal: ${err.message}. Proyek ini dilanjutkan dengan simulasi.`;
+            st.className = 'text-[11px] mt-1.5 break-words text-rose-600';
+            toast('Ollama gagal, lanjut simulasi', 'bad');
+            OLLAMA.sig = '';   // status akan ditulis ulang saat pengecekan berikutnya
+        }
+
+        const stripThink = t => t.replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').trim();
+
+        async function ollamaChat(messages, opts = {}) {
+            const ctrl = new AbortController();
+            let idle;
+            const arm = () => { clearTimeout(idle); idle = setTimeout(() => ctrl.abort(), IDLE_MS); };
+            arm();
+            try {
+                const res = await fetch('/api/ollama/api/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ model: OLLAMA.model, messages, stream: true, options: { temperature: 0.4, num_predict: opts.maxTokens || 600 } }),
+                    signal: ctrl.signal
+                });
+                if (!res.ok) {
+                    let msg = '';
+                    try { msg = (await res.json()).error; } catch (e) { /* bukan JSON */ }
+                    throw new Error(msg || 'HTTP ' + res.status);
+                }
+                const reader = res.body.getReader();
+                const dec = new TextDecoder();
+                let buf = '', text = '';
+                const eat = line => {
+                    line = line.trim();
+                    if (!line) return;
+                    let obj;
+                    try { obj = JSON.parse(line); } catch (e) { return; }
+                    if (obj.error) throw new Error(obj.error);
+                    const t = obj.message && obj.message.content;
+                    if (t) { text += t; if (opts.onToken) opts.onToken(stripThink(text)); }
+                };
+                for (;;) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+                    arm();
+                    buf += dec.decode(value, { stream: true });
+                    let i;
+                    while ((i = buf.indexOf('\n')) >= 0) { eat(buf.slice(0, i)); buf = buf.slice(i + 1); }
+                }
+                eat(buf);
+                const out = stripThink(text);
+                if (!out) throw new Error('Jawaban kosong dari model');
+                return out;
+            } catch (e) {
+                if (ctrl.signal.aborted) throw new Error('Waktu habis menunggu Ollama');
+                throw e;
+            } finally {
+                clearTimeout(idle);
+            }
+        }
+
+        // ---------- bantuan teks hasil AI ----------
+        const clip = (t, n) => t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
+        const oneLine = t => Array.from(String(t)).map(ch => { const c = ch.codePointAt(0); return (c < 32 || c === 0x2028 || c === 0x2029) ? ' ' : ch; }).join('');
+        const firstLine = t => (t.split('\n').map(l => l.replace(/^[#>*\-\d.)\s`]+/, '').trim()).find(Boolean)) || '';
+        function extractCode(t) {
+            const m = t.match(/```[^\n]*\n([\s\S]*?)```/) || t.match(/```[^\n]*\n([\s\S]*)$/);
+            return m ? m[1].trimEnd() : '';
+        }
+        function summarize(key, text) {
+            if (key === 'code') {
+                const code = extractCode(text);
+                if (code) return `Kode selesai (${code.split('\n').length} baris) ✅`;
+            }
+            if (key === 'review') {
+                const m = text.match(/putusan\s*:\s*([^\n]+)/i);
+                if (m) return `Review: ${clip(m[1].trim(), 100)}`;
+            }
+            return clip(firstLine(text), 150);
+        }
+        const tailText = t => '…' + t.slice(-120).replace(/\s+/g, ' ');
+
+        // ---------- tahapan proyek ----------
+        const STAGES = [
+            {
+                id: 'pm', key: 'plan', title: 'Rencana (PM)', label: 'Menyusun rencana', tokens: 450, simDelay: 2.5,
+                system: a => `Kamu adalah ${a.name}, Project Manager di studio software AI. Pecah permintaan klien menjadi rencana kerja singkat: maksimal 5 poin bernomor, tanpa basa-basi. Jawab dalam bahasa Indonesia.`,
+                ask: t => `Permintaan klien:\n${t.prompt}`,
+                start: t => `Proyek baru: "${t.prompt}". Ayo mulai!`,
+                walk: a => { const wb = spots.find(sp => sp.taskOnly); goTo(a, wb.x, wb.z, { pose: 'write', face: wb.face, label: 'Menulis di papan proyek', spot: wb }); },
+                sim: t => `1. Pahami kebutuhan: ${clip(oneLine(t.prompt), 80)}\n2. Pecah menjadi modul kecil\n3. Implementasi\n4. Review kualitas dan keamanan\n5. Serahkan ke klien`
+            },
+            {
+                id: 'researcher', key: 'research', title: 'Riset (Researcher)', label: 'Meriset spesifikasi', tokens: 450, simDelay: 3,
+                system: a => `Kamu adalah ${a.name}, AI Researcher. Tentukan spesifikasi, kebutuhan data, dan pilihan teknologi untuk proyek ini: maksimal 6 poin singkat. Jawab dalam bahasa Indonesia.`,
+                ask: (t, r) => `Permintaan klien:\n${t.prompt}\n\nRencana dari PM:\n${clip(r.plan, 2500)}`,
+                start: () => 'Mengumpulkan spesifikasi dan kebutuhan data...',
+                walk: a => {
+                    const spot = spots.find(sp => sp.pose === 'read' && !sp.takenBy) || spots.find(sp => sp.label === 'Diskusi di ruang rapat' && !sp.takenBy);
+                    if (spot) goTo(a, spot.x, spot.z, { pose: spot.pose, face: spot.face, label: 'Riset spesifikasi', spot });
+                },
+                sim: () => '- Pakai stack yang sederhana dan teruji\n- Tentukan kebutuhan data dan validasi input\n- Catat risiko keamanan umum'
+            },
+            {
+                id: 'developer', key: 'code', title: 'Kode (Developer)', label: 'Menulis kode', tokens: 900, simDelay: 3,
+                system: a => `Kamu adalah ${a.name}, Full-Stack Developer. Tulis implementasi ringkas yang bisa dijalankan untuk permintaan ini. Pilih bahasa yang paling sesuai (default JavaScript). Beri tepat satu blok kode (\`\`\`) lalu maksimal 3 kalimat penjelasan. Komentar kode dalam bahasa Indonesia.`,
+                ask: (t, r) => `Permintaan klien:\n${t.prompt}\n\nRencana:\n${clip(r.plan, 1500)}\n\nRiset:\n${clip(r.research, 1500)}`,
+                start: () => 'Menulis kode di mejaku...',
+                walk: a => { workAtDesk(a); a.status = 'Menulis implementasi'; },
+                sim: t => '```js\n// ' + clip(oneLine(t.prompt), 80) + '\nfunction runProject() {\n    return { status: "COMPLETED" };\n}\n```'
+            },
+            {
+                id: 'reviewer', key: 'review', title: 'Review (Reviewer)', label: 'Meninjau kode', tokens: 450, simDelay: 3.5,
+                system: a => `Kamu adalah ${a.name}, reviewer kualitas dan keamanan. Tinjau kode berikut: sebutkan temuan keamanan dan kualitas (maksimal 5 poin), lalu akhiri dengan satu baris "Putusan: LOLOS" atau "Putusan: PERLU PERBAIKAN". Jawab dalam bahasa Indonesia.`,
+                ask: (t, r) => `Permintaan klien:\n${t.prompt}\n\nKode:\n${clip(r.code, 3500)}`,
+                start: () => 'Menjalankan review keamanan dan kualitas.',
+                walk: a => { workAtDesk(a); a.status = 'Mengaudit kode'; },
+                sim: () => '- Struktur kode rapi\n- Tidak ada temuan keamanan kritis (simulasi)\nPutusan: LOLOS'
+            }
+        ];
+
+        const sleepSim = seconds => new Promise(resolve => after(seconds, resolve));
+        const waitSim = () => isSimRunning ? Promise.resolve() : new Promise(resolve => {
+            const t = setInterval(() => { if (isSimRunning) { clearInterval(t); resolve(); } }, 200);
+        });
+
+        function streamBubble(agentId, text) {
+            const a = agentById[agentId];
+            if (a) showSpeechBubble(agentId, text);
+        }
+
+        async function ollamaStage(st, a, task) {
+            a.status = `${st.label} (AI)`;
+            let last = 0;
+            return ollamaChat(
+                [{ role: 'system', content: st.system(a) }, { role: 'user', content: st.ask(task, task.results) }],
+                {
+                    maxTokens: st.tokens,
+                    onToken: t => {
+                        a.thought = tailText(t);
+                        const now = performance.now();
+                        if (now - last > 400) { last = now; streamBubble(st.id, tailText(t)); }
+                    }
+                }
+            );
+        }
+
+        function startNextTask() {
+            if (currentTask || !taskQueue.length) return;
+            currentTask = taskQueue.shift();
+            drawBoard();
+            runTask(currentTask);
+        }
+
+        async function runTask(task) {
+            const team = STAGES.map(st => agentById[st.id]);
+            team.forEach(a => { a.busy = true; });
+            task.results = {};
+            task.stage = 0;
+            task.useLLM = !!OLLAMA.model;
+            task.model = OLLAMA.model;
+            task.llmStages = 0;
+            try {
+                for (let i = 0; i < STAGES.length; i++) {
+                    const st = STAGES[i], a = agentById[st.id];
+                    task.stage = i; task.stageMs = performance.now(); task.stageSim = simTime;
+                    await waitSim();
+                    st.walk(a, task);
+                    showSpeechBubble(st.id, st.start(task));
+                    let text = null;
+                    if (task.useLLM) {
+                        try { text = await ollamaStage(st, a, task); task.llmStages++; }
+                        catch (e) { task.useLLM = false; task.fallback = e.message; ollamaFailed(e); }
+                    }
+                    if (text === null) { await sleepSim(st.simDelay / productivity()); text = st.sim(task); }
+                    task.results[st.key] = text;
+                    showSpeechBubble(st.id, summarize(st.key, text));
+                    await waitSim();
+                }
+                task.stage = STAGES.length;
+                finishTask(task);
+            } catch (e) {
+                console.error(e);
+                toast('Proyek gagal: ' + e.message, 'bad');
+            } finally {
+                team.forEach(a => { a.busy = false; a.idleTimer = rand(1, 4); });
+                currentTask = null;
+                statsChanged(); drawBoard(); saveGame();
+                after(1.5, startNextTask);
+                if (task.fallback) refreshOllama(false);
+            }
+        }
+
         function dispatchTask() {
             const input = $('task-input');
             const prompt = input.value.trim();
@@ -1500,58 +1791,46 @@
             else toast(`Masuk antrean (${taskQueue.length})`);
         }
 
-        function startNextTask() {
-            if (currentTask || !taskQueue.length) return;
-            const task = currentTask = taskQueue.shift();
-            const s = 1 / productivity();
-            task.start = simTime; task.dur = 14 * s;
-            drawBoard();
-            const [pm, rs, dv, rv] = ['pm', 'researcher', 'developer', 'reviewer'].map(id => agentById[id]);
-            [pm, rs, dv, rv].forEach(a => { a.busy = true; });
-
-            const wb = spots.find(sp => sp.taskOnly);
-            goTo(pm, wb.x, wb.z, { pose: 'write', face: wb.face, label: 'Menulis di papan proyek', spot: wb });
-            showSpeechBubble('pm', `Proyek baru: "${task.prompt}". Ayo mulai!`);
-
-            after(2.5 * s, () => {
-                const shelf = spots.find(sp => sp.pose === 'read' && !sp.takenBy) || spots.find(sp => sp.label === 'Diskusi di ruang rapat' && !sp.takenBy);
-                if (shelf) goTo(rs, shelf.x, shelf.z, { pose: shelf.pose, face: shelf.face, label: 'Riset spesifikasi', spot: shelf });
-                showSpeechBubble('researcher', 'Mengumpulkan spesifikasi dan kebutuhan data...');
-            });
-            after(5.5 * s, () => {
-                workAtDesk(dv); dv.status = 'Menulis implementasi';
-                showSpeechBubble('developer', 'Menulis kode di mejaku...');
-            });
-            after(8.5 * s, () => {
-                workAtDesk(rv); rv.status = 'Mengaudit kode';
-                showSpeechBubble('reviewer', 'Menjalankan review keamanan dan kualitas.');
-                addArtifact(task.prompt);
-            });
-            after(task.dur, () => finishTask(task));
-        }
-
         function finishTask(task) {
             const pay = Math.round((150 + Math.min(task.prompt.length, 80) * 2) * (0.8 + morale() / 250) * productivity() / 5) * 5;
             state.money += pay; state.rep++; state.done++;
             floatText(agentById.pm.group.position.clone().setY(3), `+${fmt(pay)}`);
             toast(`Proyek selesai! +${fmt(pay)}`, 'good');
             showSpeechBubble('pm', `Proyek selesai! Klien membayar ${fmt(pay)} 🎉`);
-            ['pm', 'researcher', 'developer', 'reviewer'].forEach(id => { const a = agentById[id]; a.busy = false; a.idleTimer = rand(1, 4); });
-            currentTask = null;
-            statsChanged(); drawBoard(); saveGame();
-            after(1.5, startNextTask);
+            addArtifact(task);
         }
 
-        function addArtifact(prompt) {
+        function addArtifact(task) {
             const list = $('artifact-list');
             if (artifactCount === 0) list.replaceChildren();
-            const header = el('div', 'flex justify-between items-start gap-2 mb-1.5');
-            header.append(el('span', 'font-bold text-sky-700 min-w-0 break-words', prompt), el('span', 'text-[10px] text-slate-500 font-mono shrink-0', new Date().toLocaleTimeString()));
-            const code = el('pre', 'bg-slate-900 p-2.5 rounded-lg text-[10px] text-cyan-300 overflow-x-auto font-mono');
-            code.append(el('code', '', '// AI Agents Office Tycoon - hasil proyek\nfunction runProject() {\n    return { status: "COMPLETED", team: "AI Agents" };\n}'));
+
+            const mode = task.llmStages === STAGES.length ? `🧠 ${task.model}` : (task.llmStages ? `🧠 ${task.model} (sebagian)` : '⚙️ Simulasi');
+            const header = el('div', 'flex justify-between items-start gap-2 mb-1');
+            header.append(el('span', 'font-bold text-sky-700 min-w-0 break-words', task.prompt), el('span', 'text-[10px] text-slate-500 font-mono shrink-0', new Date().toLocaleTimeString()));
             const item = el('div', 'bg-slate-50 border border-slate-200 rounded-xl p-3');
             item.style.overflowWrap = 'anywhere';
-            item.append(header, code);
+            item.append(header, el('div', 'text-[10px] text-slate-500 mb-2', mode + (task.fallback ? ` · ⚠️ ${task.fallback}` : '')));
+
+            STAGES.forEach(st => {
+                const text = task.results[st.key] || '';
+                const box = el('details', 'mb-1.5');
+                if (st.key === 'code') box.open = true;
+                box.append(el('summary', 'cursor-pointer font-semibold text-slate-700', st.title));
+                if (st.key === 'code') {
+                    const code = extractCode(text);
+                    const pre = el('pre', 'bg-slate-900 p-2.5 rounded-lg text-[10px] text-cyan-300 overflow-x-auto font-mono mt-1');
+                    pre.append(el('code', '', code || text));
+                    box.append(pre);
+                    const copy = el('button', 'speed-btn mt-1', '📋 Salin kode');
+                    copy.addEventListener('click', async () => {
+                        try { await navigator.clipboard.writeText(code || text); toast('Kode disalin', 'good'); } catch (e) { toast('Tidak bisa menyalin', 'bad'); }
+                    });
+                    box.append(copy);
+                } else {
+                    box.append(el('div', 'whitespace-pre-wrap text-[11px] text-slate-600 mt-1', text));
+                }
+                item.append(box);
+            });
             list.prepend(item);
             artifactCount++;
             $('artifact-count').textContent = `${artifactCount} items`;
@@ -1567,12 +1846,15 @@
         // progres proyek
         function updateProjectBar() {
             const bar = $('project-bar'), txt = $('project-status');
-            if (currentTask) {
-                const p = clamp((simTime - currentTask.start) / currentTask.dur, 0, 1);
-                bar.style.width = (p * 100).toFixed(0) + '%';
-                const msg = `Mengerjakan: ${currentTask.prompt}` + (taskQueue.length ? ` (+${taskQueue.length} antrean)` : '');
+            if (currentTask && STAGES[currentTask.stage] !== undefined) {
+                const t = currentTask, st = STAGES[t.stage];
+                const partial = t.useLLM
+                    ? 0.9 * (1 - Math.exp(-(performance.now() - t.stageMs) / 25000))
+                    : clamp((simTime - t.stageSim) / (st.simDelay / productivity()), 0, 0.95);
+                bar.style.width = (((t.stage + partial) / STAGES.length) * 100).toFixed(0) + '%';
+                const msg = `${t.useLLM ? '🧠 ' + t.model : '⚙️ simulasi'} · tahap ${t.stage + 1}/${STAGES.length}: ${t.prompt}` + (taskQueue.length ? ` (+${taskQueue.length} antrean)` : '');
                 if (txt.textContent !== msg) txt.textContent = msg;
-            } else {
+            } else if (!currentTask) {
                 bar.style.width = '0%';
                 if (txt.textContent !== 'Tidak ada proyek aktif.') txt.textContent = 'Tidak ada proyek aktif.';
             }
@@ -1643,6 +1925,7 @@
                 localStorage.setItem(SAVE_KEY, JSON.stringify({
                     money: state.money, rep: state.rep, done: state.done, day: state.day, pc: state.pc, course: state.course,
                     hires: agents.length - 4,
+                    names: Object.fromEntries(agents.map(a => [a.id, a.name])),
                     items: placedItems.map(i => ({ t: i.type, x: i.x, z: i.z }))
                 }));
             } catch (e) { /* penyimpanan tidak tersedia */ }
@@ -1670,6 +1953,12 @@
                 addHire(HIRE_POOL[agents.length - 4], free, false);
             }
             if (state.pc) desks.forEach(d => setDeskLevel(d.group, 1));
+            if (data.names && typeof data.names === 'object') {
+                Object.keys(data.names).forEach(id => {
+                    const name = sanitizeName(data.names[id]);
+                    if (Object.hasOwn(agentById, id) && name) { agentById[id].name = name; drawLabel(agentById[id]); }
+                });
+            }
         }
         loadGame();
 
@@ -1677,6 +1966,9 @@
         //  INISIALISASI UI
         // =====================================================================
         renderTeam();
+        renderOllama(true);
+        refreshOllama(false);
+        setInterval(() => { if (!currentTask) refreshOllama(false); }, 30000);
         renderShop();
         setTab('shop');
         inspectAgent('pm');

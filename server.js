@@ -14,6 +14,9 @@ const STATIC_FILES = {
 
 // Hanya endpoint Ollama ini yang diteruskan
 const OLLAMA_ALLOWED = new Set(['GET /api/tags', 'POST /api/generate', 'POST /api/chat']);
+const OLLAMA_HOST = process.env.OLLAMA_HOST || '127.0.0.1'; // pakai IPv4 eksplisit; "localhost" bisa memilih ::1 di Windows
+const OLLAMA_PORT = Number(process.env.OLLAMA_PORT) || 11434;
+const MAX_PROXY_BODY = 1024 * 1024; // 1 MB
 
 const MAX_PROMPT_LENGTH = 500;
 const MAX_ARTIFACTS = 50;
@@ -86,27 +89,50 @@ function proxyOllama(req, res, ollamaPath) {
         reply(res, 403, 'Forbidden');
         return;
     }
+    if (Number(req.headers['content-length'] || 0) > MAX_PROXY_BODY) {
+        reply(res, 413, 'Payload Too Large');
+        req.resume();
+        return;
+    }
+
+    let tooLarge = false;
     const ollamaReq = http.request({
-        hostname: '127.0.0.1',
-        port: 11434,
+        hostname: OLLAMA_HOST,
+        port: OLLAMA_PORT,
         path: ollamaPath,
         method: req.method,
         headers: { 'Content-Type': 'application/json' }
     }, (ollamaRes) => {
-        res.writeHead(ollamaRes.statusCode, { 'Content-Type': 'application/json' });
+        // Streaming (NDJSON) diteruskan apa adanya
+        res.writeHead(ollamaRes.statusCode, { 'Content-Type': ollamaRes.headers['content-type'] || 'application/json', 'X-Content-Type-Options': 'nosniff' });
         ollamaRes.on('error', () => res.destroy());
         ollamaRes.pipe(res);
     });
     ollamaReq.on('error', () => {
+        if (tooLarge) return;
         if (res.headersSent) {
             res.destroy();
         } else if (ollamaPath === '/api/tags') {
-            reply(res, 200, JSON.stringify({ models: [{ name: 'simulated-offline-model' }] }), 'application/json');
+            // offline: true dipakai halaman untuk beralih ke mode simulasi
+            reply(res, 200, JSON.stringify({ offline: true, models: [{ name: 'simulated-offline-model' }] }), 'application/json');
         } else {
-            reply(res, 502, JSON.stringify({ error: 'Ollama tidak dapat dihubungi' }), 'application/json');
+            reply(res, 502, JSON.stringify({ error: 'Ollama tidak dapat dihubungi. Jalankan "ollama serve" lalu coba lagi.' }), 'application/json');
         }
     });
-    res.on('close', () => ollamaReq.destroy());
+
+    // Batalkan permintaan ke Ollama bila browser menutup koneksi
+    res.on('close', () => { if (!res.writableFinished) ollamaReq.destroy(); });
+
+    let size = 0;
+    req.on('data', (chunk) => {
+        size += chunk.length;
+        if (!tooLarge && size > MAX_PROXY_BODY) {
+            tooLarge = true;
+            req.unpipe(ollamaReq);
+            ollamaReq.destroy();
+            if (!res.headersSent) reply(res, 413, 'Payload Too Large');
+        }
+    });
     req.pipe(ollamaReq);
 }
 
